@@ -3201,25 +3201,25 @@ async function painelComercial(alvo, carga, ctx) {
       const data = (iso) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`) : null);
       const n2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
       const cab = ["Shipment", "Client", "Contract", "Issued", "Quality", "Screen", "Specification", "Variety", "Bags", "To be delivered",
-        "Fixation", "Market", "Fix month", "Diff", "Fixed", "Final price", "Unit", "Marked by", "Marked on"];
+        "Fixation", "Market", "Fix month", "Reference", "Diff", "Fixed", "Final price", "Unit", "Marked by", "Marked on"];
       const linhas = rows.map((r) => {
         const m = hacofco.get(r.contrato);
         return [r._emb ? data(`${r._emb}-01`) : null, r._cliente, r.contrato, data(r.emissao), r.padrao ?? "", r.peneira ?? "", r.qualidade ?? "", r.especie ?? "",
-          r.sacas ?? 0, r.saldo ?? 0, rotFix(r.status_fix), r.bolsa ?? "", r.fixar_mes ? data(r.fixar_mes) : null, n2(r._dif),
+          r.sacas ?? 0, r.saldo ?? 0, rotFix(r.status_fix), r.bolsa ?? "", r.fixar_mes ? data(r.fixar_mes) : null, r.referencia ?? "", n2(r._dif),
           (r._fixado ?? 0) > 0 ? n2(r._fixado) : null, (r._final ?? 0) > 0 ? n2(r._final) : null, unidadeCurta(r.unidade),
           m?.marcado_por ?? "", m?.marcado_em ? data(m.marcado_em) : null];
       });
       const tot = ["Total", "", `${rows.length} ${tr(rows.length === 1 ? "contract" : "contracts")}`, null, "", "", "", "",
         rows.reduce((s, r) => s + (r.sacas ?? 0), 0), rows.reduce((s, r) => s + (r.saldo ?? 0), 0)];
       const ws = XLSX.utils.aoa_to_sheet([cab.map(tr), ...linhas, tot], { cellDates: true, dateNF: "dd/mm/yyyy" });
-      ws["!cols"] = [10, 26, 16, 11, 7, 12, 60, 10, 9, 12, 11, 9, 10, 8, 9, 11, 6, 12, 11].map((wch) => ({ wch }));
+      ws["!cols"] = [10, 26, 16, 11, 7, 12, 60, 10, 9, 12, 11, 9, 10, 14, 8, 9, 11, 6, 12, 11].map((wch) => ({ wch }));
       ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: cab.length - 1 } }) };
       for (const [ref, c] of Object.entries(ws)) {
         if (ref[0] === "!" || /^[A-Z]+1$/.test(ref)) continue;
         if (/^A\d+$/.test(ref) && c.t === "d") c.z = "mmm/yyyy";
         else if (/^M\d+$/.test(ref) && c.t === "d") c.z = "mmm/yy";
         else if (/^[IJ]\d+$/.test(ref) && c.t === "n") c.z = "#,##0";
-        else if (/^[NOP]\d+$/.test(ref) && c.t === "n") c.z = "#,##0.00;(#,##0.00)";
+        else if (/^[OPQ]\d+$/.test(ref) && c.t === "n") c.z = "#,##0.00;(#,##0.00)";
       }
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "HACOFCO");
@@ -3237,7 +3237,7 @@ async function painelComercial(alvo, carga, ctx) {
     const q = norm(ctrBusca);
     const base = dados.filter((r) => (ctrMostrar === "todos" || (r.saldo ?? 0) >= 1) && (!ctrSoHac || marcado(r))
       && (!ctrDe || (r._emb && r._emb >= ctrDe)) && (!ctrAte || (r._emb && r._emb <= ctrAte))
-      && (!q || norm(`${r._cliente} ${r.contrato} ${r.padrao ?? ""} ${r.peneira ?? ""} ${r.qualidade ?? ""}`).includes(q)));
+      && (!q || norm(`${r._cliente} ${r.contrato} ${r.referencia ?? ""} ${r.padrao ?? ""} ${r.peneira ?? ""} ${r.qualidade ?? ""}`).includes(q)));
     const mesesEmb = [...new Set(dados.map((r) => r._emb).filter(Boolean))].sort();
     // os dois níveis: cliente > mês ou mês > cliente (clientes do maior para o menor em sacas; meses em ordem)
     const DIM = {
@@ -3256,7 +3256,7 @@ async function painelComercial(alvo, carga, ctx) {
     const tog = (id, ab) => `<button type="button" class="pos-com-tog" data-no="${esc(id)}" aria-expanded="${ab}" title="${ab ? "Collapse" : "Expand"}">${ab ? "⊟" : "⊞"}</button>`;
     const totais = (rows) => {
       const mg = medidasComercial(rows);
-      return `<td class="num">${fmtN(mg.contratos)}</td>${celNum(mg.sacas)}${celNum(mg.saldo)}<td></td><td></td><td class="num">${difMista(mg, rows)}</td><td></td>${somaHac(rows)}<td class="num">${fmtPrecoMedio(precoMedio(rows))}</td>`;
+      return `<td class="num">${fmtN(mg.contratos)}</td>${celNum(mg.sacas)}${celNum(mg.saldo)}<td></td><td></td><td></td><td class="num">${difMista(mg, rows)}</td><td></td>${somaHac(rows)}<td class="num">${fmtPrecoMedio(precoMedio(rows))}</td>`;
     };
     const linhas = grupos.flatMap(({ k: k0, rows }) => {
       const idC = `${ctrOrdem}\u0001${k0}`, abC = aberto(idC);
@@ -3271,6 +3271,7 @@ async function painelComercial(alvo, carga, ctx) {
                 <td></td>${celNum(r.sacas)}${celNum(r.saldo)}
                 <td>${r.status_fix ? `<span class="pill pill-${clsFix(r.status_fix)}">${esc(rotFix(r.status_fix))}</span>` : "—"}</td>
                 <td>${esc([r.bolsa, r.fixar_mes ? rotMes(mesIso(r.fixar_mes)) : null].filter(Boolean).join(" · ") || "—")}</td>
+                <td class="pos-ctr-ref">${esc(r.referencia ?? "—")}</td>
                 <td class="num">${fmtDif(r._dif)}</td>
                 <td class="num">${(r._fixado ?? 0) > 0 ? fmtN(r._fixado, 2) : "—"}</td>
                 ${caixaHac(r)}
@@ -3293,7 +3294,7 @@ async function painelComercial(alvo, carga, ctx) {
       ${segmentos("ctrMostrar", [["abertos", "Open contracts"], ["todos", "All contracts"]], ctrMostrar)}
       <label class="pos-mes"><span>Shipment from</span><select id="ctrDe">${opMes(ctrDe, tr("Any"))}</select></label>
       <label class="pos-mes"><span>to</span><select id="ctrAte">${opMes(ctrAte, tr("Any"))}</select></label>
-      <label class="busca sm">${icon("search")}<input type="search" id="ctrBusca" placeholder="${esc(tr("Search client, contract or quality…"))}" value="${esc(ctrBusca)}"></label>
+      <label class="busca sm">${icon("search")}<input type="search" id="ctrBusca" placeholder="${esc(tr("Search client, contract, reference or quality…"))}" value="${esc(ctrBusca)}"></label>
       <button type="button" class="link" id="ctrAbrir">Expand all</button><button type="button" class="link" id="ctrFechar">Collapse all</button>
     </div>
     ${temPreco ? "" : `<p class="muted pos-nota pos-nota-bloco">${icon("info")} Prices appear after the next Digisul update (or a new spreadsheet upload).</p>`}
@@ -3301,9 +3302,9 @@ async function painelComercial(alvo, carga, ctx) {
     <section class="pos-card">
       <div class="tabela-wrap pos-tabela pos-com-alto"><table class="tabela tabela-num pos-com-arvore pos-ctr">
         <thead><tr><th>${ctrOrdem === "mes" ? "Shipment · client · contract" : "Client · shipment · contract"}</th><th>Quality · screen · specification</th><th class="num">Contracts</th><th class="num">Bags</th><th class="num">To be delivered</th>
-          <th>Fixation</th><th>Market · month</th><th class="num">Diff</th><th class="num">Fixed</th><th class="pos-ctr-hac" title="Mark the contracts to pass to HACOFCO">HACOFCO</th><th class="num">Final price</th></tr></thead>
-        <tbody>${linhas.join("") || `<tr><td colspan="11" class="vazio-td">No contracts with these filters.</td></tr>`}</tbody>
-        ${clientes.size ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.size)} ${esc(tr(clientes.size === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td>${somaHac(base)}<td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
+          <th>Fixation</th><th>Market · month</th><th>Reference</th><th class="num">Diff</th><th class="num">Fixed</th><th class="pos-ctr-hac" title="Mark the contracts to pass to HACOFCO">HACOFCO</th><th class="num">Final price</th></tr></thead>
+        <tbody>${linhas.join("") || `<tr><td colspan="12" class="vazio-td">No contracts with these filters.</td></tr>`}</tbody>
+        ${clientes.size ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.size)} ${esc(tr(clientes.size === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td>${somaHac(base)}<td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
       </table></div>
     </section>`;
 
