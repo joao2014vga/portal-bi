@@ -3157,6 +3157,7 @@ async function painelComercial(alvo, carga, ctx) {
   // e a qualidade (BC, peneira e a especificação do contrato). Cliente e mês mostram os totais.
   const temPreco = dados.some((r) => r.status_fix != null || r.vlr_final != null);
   let ctrMostrar = "abertos";            // "abertos" (saldo ≥ 1) ou "todos"
+  let ctrOrdem = "mes";                  // "mes" (mês > cliente) ou "cliente" (cliente > mês)
   let ctrBusca = "";                     // texto da busca (cliente, contrato, qualidade)
   let ctrDe = "", ctrAte = "";           // meses de embarque (vazio = sem limite)
   const ctrTrocados = new Set();         // nós abertos/fechados à mão (padrão: tudo fechado; com busca, aberto)
@@ -3183,24 +3184,31 @@ async function painelComercial(alvo, carga, ctx) {
       && (!ctrDe || (r._emb && r._emb >= ctrDe)) && (!ctrAte || (r._emb && r._emb <= ctrAte))
       && (!q || norm(`${r._cliente} ${r.contrato} ${r.padrao ?? ""} ${r.peneira ?? ""} ${r.qualidade ?? ""}`).includes(q)));
     const mesesEmb = [...new Set(dados.map((r) => r._emb).filter(Boolean))].sort();
-    const porCli = new Map();
-    for (const r of base) (porCli.get(r._cliente) ?? porCli.set(r._cliente, []).get(r._cliente)).push(r);
-    const clientes = [...porCli].map(([c, rows]) => ({ c, rows, sac: rows.reduce((s, r) => s + (r.sacas ?? 0), 0) }))
-      .sort((a, b) => b.sac - a.sac || a.c.localeCompare(b.c));
+    // os dois níveis: cliente > mês ou mês > cliente (clientes do maior para o menor em sacas; meses em ordem)
+    const DIM = {
+      cliente: { chave: (r) => r._cliente, rot: (k) => `<strong>${esc(k)}</strong>`, ordem: (ga, gb) => gb.sac - ga.sac || ga.k.localeCompare(gb.k) },
+      mes: { chave: (r) => r._emb ?? "", rot: (k) => esc(k ? rotMesLongo(k) : tr("No date")), ordem: (ga, gb) => (ga.k || "~").localeCompare(gb.k || "~") },
+    };
+    const [d0, d1] = ctrOrdem === "mes" ? [DIM.mes, DIM.cliente] : [DIM.cliente, DIM.mes];
+    const agrupar = (rows, dim) => {
+      const mp = new Map();
+      for (const r of rows) { const k = dim.chave(r); (mp.get(k) ?? mp.set(k, []).get(k)).push(r); }
+      return [...mp].map(([k, g]) => ({ k, rows: g, sac: g.reduce((s, r) => s + (r.sacas ?? 0), 0) })).sort(dim.ordem);
+    };
+    const grupos = agrupar(base, d0);
+    const clientes = new Set(base.map((r) => r._cliente));
     const aberto = (id) => (q ? !ctrTrocados.has(id) : ctrTrocados.has(id));
     const tog = (id, ab) => `<button type="button" class="pos-com-tog" data-no="${esc(id)}" aria-expanded="${ab}" title="${ab ? "Collapse" : "Expand"}">${ab ? "⊟" : "⊞"}</button>`;
     const totais = (rows) => {
       const mg = medidasComercial(rows);
       return `<td class="num">${fmtN(mg.contratos)}</td>${celNum(mg.sacas)}${celNum(mg.saldo)}<td></td><td></td><td class="num">${difMista(mg, rows)}</td><td></td><td class="num">${fmtPrecoMedio(precoMedio(rows))}</td>`;
     };
-    const linhas = clientes.flatMap(({ c, rows }) => {
-      const idC = `c\u0001${c}`, abC = aberto(idC);
-      const meses = new Map();
-      for (const r of rows) { const k = r._emb ?? ""; (meses.get(k) ?? meses.set(k, []).get(k)).push(r); }
-      return [`<tr class="pos-com-n0"><td colspan="2">${tog(idC, abC)}<strong>${esc(c)}</strong></td>${totais(rows)}</tr>`,
-        ...(!abC ? [] : [...meses.keys()].sort((a, b) => (a || "~").localeCompare(b || "~")).flatMap((mes) => {
-          const g = meses.get(mes), idM = `${idC}\u0001${mes}`, abM = aberto(idM);
-          return [`<tr class="pos-com-n1"><td colspan="2" style="padding-left:28px">${tog(idM, abM)}${esc(mes ? rotMesLongo(mes) : tr("No date"))}</td>${totais(g)}</tr>`,
+    const linhas = grupos.flatMap(({ k: k0, rows }) => {
+      const idC = `${ctrOrdem}\u0001${k0}`, abC = aberto(idC);
+      return [`<tr class="pos-com-n0"><td colspan="2">${tog(idC, abC)}${d0.rot(k0)}</td>${totais(rows)}</tr>`,
+        ...(!abC ? [] : agrupar(rows, d1).flatMap(({ k: k1, rows: g }) => {
+          const idM = `${idC}\u0001${k1}`, abM = aberto(idM);
+          return [`<tr class="pos-com-n1"><td colspan="2" style="padding-left:28px">${tog(idM, abM)}${d1.rot(k1)}</td>${totais(g)}</tr>`,
             ...(!abM ? [] : [...g].sort((a, b) => ordemPadrao(a.padrao || "~", b.padrao || "~") || String(a.contrato).localeCompare(String(b.contrato))).map((r) => `
               <tr class="pos-com-n2 pos-ctr-linha">
                 <td style="padding-left:56px"><strong>${esc(r.contrato)}</strong>${r.emissao ? `<div class="muted pos-ctr-sub">${esc(fmtData(r.emissao))}</div>` : ""}</td>
@@ -3220,6 +3228,7 @@ async function painelComercial(alvo, carga, ctx) {
     alvo.innerHTML = `
     ${abasNoPainel()}
     <div class="pos-filtros">
+      ${segmentos("ctrOrdem", [["mes", "Month › client"], ["cliente", "Client › month"]], ctrOrdem)}
       ${segmentos("ctrMostrar", [["abertos", "Open contracts"], ["todos", "All contracts"]], ctrMostrar)}
       <label class="pos-mes"><span>Shipment from</span><select id="ctrDe">${opMes(ctrDe, tr("Any"))}</select></label>
       <label class="pos-mes"><span>to</span><select id="ctrAte">${opMes(ctrAte, tr("Any"))}</select></label>
@@ -3227,18 +3236,19 @@ async function painelComercial(alvo, carga, ctx) {
       <button type="button" class="link" id="ctrAbrir">Expand all</button><button type="button" class="link" id="ctrFechar">Collapse all</button>
     </div>
     ${temPreco ? "" : `<p class="muted pos-nota pos-nota-bloco">${icon("info")} Prices appear after the next Digisul update (or a new spreadsheet upload).</p>`}
-    <p class="muted pos-nota">${icon("info")} <span>Client › shipment month › contract. Client and month lines show the totals; the average final price is weighted by bags (fixed contracts only).</span></p>
+    <p class="muted pos-nota">${icon("info")} <span>${ctrOrdem === "mes" ? "Shipment month › client › contract" : "Client › shipment month › contract"}. Month and client lines show the totals; the average final price is weighted by bags (fixed contracts only).</span></p>
     <section class="pos-card">
       <div class="tabela-wrap pos-tabela pos-com-alto"><table class="tabela tabela-num pos-com-arvore pos-ctr">
-        <thead><tr><th>Client · shipment · contract</th><th>Quality · screen · specification</th><th class="num">Contracts</th><th class="num">Bags</th><th class="num">To be delivered</th>
+        <thead><tr><th>${ctrOrdem === "mes" ? "Shipment · client · contract" : "Client · shipment · contract"}</th><th>Quality · screen · specification</th><th class="num">Contracts</th><th class="num">Bags</th><th class="num">To be delivered</th>
           <th>Fixation</th><th>Market · month</th><th class="num">Diff</th><th class="num">Fixed</th><th class="num">Final price</th></tr></thead>
         <tbody>${linhas.join("") || `<tr><td colspan="10" class="vazio-td">No contracts with these filters.</td></tr>`}</tbody>
-        ${clientes.length ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.length)} ${esc(tr(clientes.length === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td><td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
+        ${clientes.size ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.size)} ${esc(tr(clientes.size === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td><td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
       </table></div>
     </section>`;
 
     ligarAbasNoPainel();
     ligarSegmentos(alvo, "ctrMostrar", (v) => { ctrMostrar = v; desenhar(); });
+    ligarSegmentos(alvo, "ctrOrdem", (v) => { ctrOrdem = v; ctrTrocados.clear(); desenhar(); });
     $("#ctrDe", alvo).addEventListener("change", (e) => { ctrDe = e.target.value; desenhar(); });
     $("#ctrAte", alvo).addEventListener("change", (e) => { ctrAte = e.target.value; desenhar(); });
     let espera;
@@ -3250,8 +3260,8 @@ async function painelComercial(alvo, carga, ctx) {
       }, 250);
     });
     $$(".pos-com-tog", alvo).forEach((b) => b.addEventListener("click", () => { if (!ctrTrocados.delete(b.dataset.no)) ctrTrocados.add(b.dataset.no); desenhar(); }));
-    // abrir tudo: clientes e meses; fechar tudo: só os clientes
-    const ids = clientes.flatMap(({ c, rows }) => [`c\u0001${c}`, ...new Set(rows.map((r) => `c\u0001${c}\u0001${r._emb ?? ""}`))]);
+    // abrir tudo: os dois níveis; fechar tudo: só o primeiro
+    const ids = grupos.flatMap(({ k, rows }) => [`${ctrOrdem}\u0001${k}`, ...new Set(rows.map((r) => `${ctrOrdem}\u0001${k}\u0001${d1.chave(r)}`))]);
     $("#ctrAbrir", alvo).addEventListener("click", () => { ctrTrocados.clear(); if (!q) ids.forEach((id) => ctrTrocados.add(id)); desenhar(); });
     $("#ctrFechar", alvo).addEventListener("click", () => { ctrTrocados.clear(); if (q) ids.forEach((id) => ctrTrocados.add(id)); desenhar(); });
   };
