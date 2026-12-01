@@ -2720,6 +2720,10 @@ async function painelComercial(alvo, carga, ctx) {
   for (const r of dados) {
     r._esp = norm(r.especie);
     r._dif = r.diferencial == null ? null : r._esp === "CONILON" ? r.diferencial / 100 : r.diferencial;
+    // preço do Conilon em c/lb vem ×100, como o diferencial ($/Ton. já vem certo)
+    const cem = r._esp === "CONILON" && !/ton/i.test(r.unidade ?? "") ? 100 : 1;
+    r._fixado = r.vlr_fixado == null ? null : r.vlr_fixado / cem;
+    r._final = r.vlr_final == null ? null : r.vlr_final / cem;
     r._cliente = clientePadronizado(r);
     r._tipo = tipoPadrao(r.padrao);
     r._emb = mesIso(r.embarque);
@@ -3157,15 +3161,18 @@ async function painelComercial(alvo, carga, ctx) {
   let ctrDe = "", ctrAte = "";           // meses de embarque (vazio = sem limite)
   const ctrTrocados = new Set();         // nós abertos/fechados à mão (padrão: tudo fechado; com busca, aberto)
   const unidadeCurta = (u) => (!u ? "" : /ton/i.test(u) ? "$/t" : /cts|lb/i.test(u) ? "c/lb" : u);
-  // preço médio ponderado pelas sacas, só dos contratos com preço final e na mesma unidade
-  const precoMedio = (rows) => {
-    const comPreco = rows.filter((r) => (r.vlr_final ?? 0) > 0);
+  // preço médio ponderado pelas sacas, só dos contratos com preço final; Arábica e Conilon
+  // separados (NY × Londres) e, dentro de cada um, só se a unidade for a mesma
+  const precoMedio = (rows) => ["ARABICA", "CONILON"].map((esp) => {
+    const comPreco = rows.filter((r) => (esp === "CONILON") === (r._esp === "CONILON") && (r._final ?? 0) > 0);
+    if (!comPreco.length) return null;
     const unids = new Set(comPreco.map((r) => unidadeCurta(r.unidade)));
-    if (!comPreco.length || unids.size !== 1) return comPreco.length ? "mixed" : null;
     const sac = comPreco.reduce((s, r) => s + (r.sacas ?? 0), 0);
-    return sac ? { v: comPreco.reduce((s, r) => s + r.vlr_final * (r.sacas ?? 0), 0) / sac, u: [...unids][0] } : null;
-  };
-  const fmtPrecoMedio = (p) => (p == null ? "—" : p === "mixed" ? `<span class="muted">${esc(tr("mixed units"))}</span>` : `${fmtN(p.v, 2)} <span class="muted">${esc(p.u)}</span>`);
+    return unids.size !== 1 || !sac ? { esp, misto: true }
+      : { esp, v: comPreco.reduce((s, r) => s + r._final * (r.sacas ?? 0), 0) / sac, u: [...unids][0] };
+  }).filter(Boolean);
+  const fmtPrecoMedio = (ps) => (!ps.length ? "—" : ps.map((p) => `${ps.length > 1 ? `${p.esp[0]} ` : ""}${p.misto
+    ? `<span class="muted">${esc(tr("mixed units"))}</span>` : `${fmtN(p.v, 2)} <span class="muted">${esc(p.u)}</span>`}`).join(" · "));
   const rotFix = (s) => (!s ? "—" : /totalmente/i.test(s) ? tr("Fixed") : /parcial/i.test(s) ? tr("Partly fixed") : /pendente/i.test(s) ? tr("To fix") : s);
   const clsFix = (s) => (/totalmente/i.test(s ?? "") ? "ok" : /parcial/i.test(s ?? "") ? "alerta" : /pendente/i.test(s ?? "") ? "neutro" : "");
 
@@ -3202,8 +3209,8 @@ async function painelComercial(alvo, carga, ctx) {
                 <td>${r.status_fix ? `<span class="pill pill-${clsFix(r.status_fix)}">${esc(rotFix(r.status_fix))}</span>` : "—"}</td>
                 <td>${esc([r.bolsa, r.fixar_mes ? rotMes(mesIso(r.fixar_mes)) : null].filter(Boolean).join(" · ") || "—")}</td>
                 <td class="num">${fmtDif(r._dif)}</td>
-                <td class="num">${(r.vlr_fixado ?? 0) > 0 ? fmtN(r.vlr_fixado, 2) : "—"}</td>
-                <td class="num">${(r.vlr_final ?? 0) > 0 ? `<strong>${fmtN(r.vlr_final, 2)}</strong> <span class="muted">${esc(unidadeCurta(r.unidade))}</span>` : "—"}</td>
+                <td class="num">${(r._fixado ?? 0) > 0 ? fmtN(r._fixado, 2) : "—"}</td>
+                <td class="num">${(r._final ?? 0) > 0 ? `<strong>${fmtN(r._final, 2)}</strong> <span class="muted">${esc(unidadeCurta(r.unidade))}</span>` : "—"}</td>
               </tr>`))];
         }))];
     });
