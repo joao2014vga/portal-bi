@@ -912,7 +912,25 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 }
 .precos-folha textarea.precos-nota:focus { border-color: var(--brand); border-left-color: #1d4a3d; box-shadow: 0 0 0 3px var(--brand-claro); outline: none; }
 .precos-folha textarea.precos-nota::placeholder { color: var(--texto-3); font-weight: 400; }
+/* Price list: peneiras de cada cliente (diff por peneira), coladas embaixo da linha do cliente */
+.precos-cliente + .precos-cliente { border-top: 1px solid var(--borda); }
+.precos-cliente .precos-linha { border-top: 0; }
+.precos-pens { padding-bottom: 4px; }
+.precos-linha.precos-pen { grid-template-areas: "cli seta pen dif ctrl"; padding-top: 1px; padding-bottom: 1px; }
+.precos-pen-seta { grid-area: seta; justify-self: end; color: var(--texto-3); font-size: 14px; padding-right: 2px; }
+.precos-folha input.precos-pen-in { grid-area: pen; text-align: center; font-size: 13.5px; font-weight: 600; color: var(--brand); border: 1px dashed var(--borda); border-radius: 999px; padding: 3px 8px; }
+.precos-folha input.precos-pen-dif { font-size: 15px; padding: 3px 8px; }
+.precos-pen-acoes { display: flex; justify-content: flex-end; gap: 14px; padding: 0 132px 2px 0; opacity: 0; transition: opacity .12s; }
+.precos-pen-acoes .link { font-size: 12px; color: var(--texto-3); }
+.precos-pen-acoes .link:hover { color: var(--brand); }
+.precos-pen-acoes .ic { width: 12px; height: 12px; }
+.precos-cliente:hover .precos-pen-acoes, .precos-cliente:focus-within .precos-pen-acoes { opacity: 1; }
+@media (hover: none) { .precos-pen-acoes { opacity: 1; } }
+
 @media (max-width: 640px) {
+  .precos-linha.precos-pen { grid-template-areas: "ctrl pen dif"; }
+  .precos-pen-seta { display: none; }
+  .precos-pen-acoes { padding-right: 10px; }
   .precos-extra { grid-template-areas: "cli cli ctrl" "val val val"; }
   .precos-secao-dica { display: none; }
 }

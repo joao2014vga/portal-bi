@@ -21,7 +21,13 @@ const COR = { faixa: "#1d4a3d", brand: "#2d4a3e", fundo: "#f0f4f2", borda: "#dde
 const FONTE = `Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
 
 const CAMPOS = ["cliente", "qualidade", "padrao", "dif"];
-const linhaNova = (cliente = "", qualidade = "", padrao = "", dif = "") => ({ cliente, qualidade, padrao, dif });
+// peneiras: o diff por peneira dentro do padrão do cliente (ex.: BC5 → 17/18 -20, 15/16 -15)
+const penNova = (peneira = "", dif = "") => ({ peneira, dif });
+const linhaNova = (cliente = "", qualidade = "", padrao = "", dif = "", peneiras = []) => ({ cliente, qualidade, padrao, dif, peneiras });
+// cada cliente mostra pelo menos estas linhas de peneira na tela (as vazias não vão para o banco nem para a imagem)
+const VAGAS_PENEIRA = 2;
+const penCheia = (p) => !!(p.peneira.trim() || p.dif.trim());
+const linhaCheia = (l) => CAMPOS.some((c) => l[c].trim()) || l.peneiras.some(penCheia);
 // extras: custos e prêmios somados ao preço (ex.: EUDR 2 cents, RFA 5 cents)
 const extraNovo = (nome = "", valor = "") => ({ nome, valor });
 
@@ -63,7 +69,12 @@ function normalizar(d) {
     titulo: s(d?.titulo), periodo: s(d?.periodo),
     grupos: (Array.isArray(d?.grupos) ? d.grupos : []).map((g) => ({
       nome: s(g?.nome),
-      linhas: (Array.isArray(g?.linhas) ? g.linhas : []).map((l) => linhaNova(s(l?.cliente), s(l?.qualidade), s(l?.padrao), s(l?.dif))),
+      linhas: (Array.isArray(g?.linhas) ? g.linhas : []).map((l) => {
+        const ps = (Array.isArray(l?.peneiras) ? l.peneiras : []).map((p) => penNova(s(p?.peneira), s(p?.dif)));
+        // o grade não tem dif: o dif antigo, da linha do cliente, vira a primeira peneira (sem nome de peneira)
+        if (s(l?.dif).trim()) ps.unshift(penNova("", s(l.dif)));
+        return linhaNova(s(l?.cliente), s(l?.qualidade), s(l?.padrao), "", ps);
+      }),
     })),
     extras: (Array.isArray(d?.extras) ? d.extras : []).map((x) => extraNovo(s(x?.nome), s(x?.valor))),
     nota: s(d?.nota),
@@ -79,7 +90,10 @@ function limpo(d) {
   return {
     titulo: t(d.titulo), periodo: t(d.periodo),
     grupos: d.grupos
-      .map((g) => ({ nome: t(g.nome), linhas: g.linhas.map((l) => linhaNova(t(l.cliente), t(l.qualidade), t(l.padrao), fmtDif(l.dif))).filter((l) => CAMPOS.some((c) => l[c])) }))
+      .map((g) => ({ nome: t(g.nome), linhas: g.linhas
+        .map((l) => linhaNova(t(l.cliente), t(l.qualidade), t(l.padrao), "",
+          l.peneiras.map((p) => penNova(t(p.peneira), fmtDif(p.dif))).filter(penCheia)))
+        .filter(linhaCheia) }))
       .filter((g) => g.nome || g.linhas.length),
     extras: d.extras.map((x) => extraNovo(t(x.nome), t(x.valor))).filter((x) => x.nome || x.valor),
     nota: linhasNota(d.nota),
@@ -101,6 +115,12 @@ export function fmtDif(v) {
 
 // mesma linha na versão salva (para mostrar "was -22" quando o dif muda)
 const chaveLinha = (g, l) => [g.nome, l.cliente, l.qualidade, l.padrao].map((x) => x.trim().toLowerCase()).join("|");
+const chavePen = (g, l, p) => `${chaveLinha(g, l)}|${p.peneira.trim().toLowerCase()}`;
+
+// na imagem e no texto, uma primeira peneira sem nome (dif de lista antiga, ou cliente sem peneira, ex.: Folger C -60)
+// sai na própria linha do cliente, como sempre saiu; as outras vão embaixo
+const difDaLinha = (l) => (l.peneiras[0] && !l.peneiras[0].peneira ? l.peneiras[0].dif : "");
+const peneirasAbaixo = (l) => (difDaLinha(l) ? l.peneiras.slice(1) : l.peneiras);
 
 const dataCurta = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const hojeIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -116,9 +136,11 @@ function texto(d) {
     for (const r of g.linhas) {
       // como circula: "Melitta fine = BC5 -25", mas sem qualidade o padrão vai antes: "Folger C = -60"
       const quem = [r.cliente, r.qualidade || r.padrao].filter(Boolean).join(" ");
-      const preco = [r.qualidade ? r.padrao : "", r.dif].filter(Boolean).join(" ");
+      const preco = [r.qualidade ? r.padrao : "", difDaLinha(r)].filter(Boolean).join(" ");
       // sem dif (preço ainda em aberto) fica "Lavazza LA3 =", como já circula
       l.push(quem ? `${quem} = ${preco}`.trimEnd() : preco);
+      // peneiras logo abaixo, recuadas: "   17/18 = -20"
+      for (const p of peneirasAbaixo(r)) l.push(`   ${p.peneira ? `${p.peneira} = ` : ""}${p.dif}`.trimEnd());
     }
   }
   if (d.extras.length) l.push("", ...d.extras.map((x) => [x.nome, x.valor].filter(Boolean).join(" ")));
@@ -143,7 +165,7 @@ export async function renderPrecos(link, alvo, ctx) {
 
   let salvo = reg?.dados ? normalizar(reg.dados) : null;
   let meta = { em: reg?.atualizado_em ?? null, por: reg?.atualizado_por ?? null };
-  let dados = structuredClone(salvo ?? MODELO());
+  let dados = salvo ? structuredClone(salvo) : normalizar(MODELO());
 
   // rascunho: o que foi digitado e não salvo volta se a pessoa sair da página sem querer.
   // base = atualizado_em da versão salva sobre a qual a edição começou: se a lista foi salva
@@ -176,7 +198,10 @@ export async function renderPrecos(link, alvo, ctx) {
 
   const anteriores = () => {
     const m = new Map();
-    salvo?.grupos.forEach((g) => g.linhas.forEach((l) => m.set(chaveLinha(g, l), fmtDif(l.dif))));
+    salvo?.grupos.forEach((g) => g.linhas.forEach((l) => {
+      m.set(chaveLinha(g, l), fmtDif(l.dif));
+      l.peneiras.forEach((p) => m.set(chavePen(g, l, p), fmtDif(p.dif)));
+    }));
     return m;
   };
   // "was -22" ao lado do valor alterado (só na tela; a imagem sai limpa)
@@ -186,6 +211,7 @@ export async function renderPrecos(link, alvo, ctx) {
     return v === atual ? null : `was ${v || "–"}`;
   };
   const antes = (mapa, g, l) => rotuloAntes(mapa.get(chaveLinha(g, l)), fmtDif(l.dif), !!(l.cliente.trim() || l.dif.trim()));
+  const antesPen = (mapa, g, l, p) => (p ? rotuloAntes(mapa.get(chavePen(g, l, p)), fmtDif(p.dif), penCheia(p)) : null);
   const extrasAnteriores = () => new Map((salvo?.extras ?? []).map((x) => [x.nome.trim().toLowerCase(), x.valor.trim()]));
   const antesExtra = (mapa, x) => rotuloAntes(mapa.get(x.nome.trim().toLowerCase()), x.valor.trim(), !!(x.nome.trim() || x.valor.trim()));
   // a caixa de observações cresce com o texto
@@ -193,21 +219,44 @@ export async function renderPrecos(link, alvo, ctx) {
 
   const inp = (attrs, valor, ph, cls) => `<input class="precos-in ${cls}" ${attrs} value="${esc(valor)}" placeholder="${esc(ph)}" aria-label="${esc(ph)}" autocomplete="off" spellcheck="false">`;
 
+  // linha de peneira; p ausente = vaga vazia (só vira dado quando alguém digita nela)
+  const htmlPen = (mapa, g, l, p, pi) => {
+    const a = antesPen(mapa, g, l, p);
+    return `<div class="precos-linha precos-pen ${a ? "mudou" : ""}" data-pi="${pi}">
+      <span class="precos-pen-seta" aria-hidden="true">↳</span>
+      ${inp(`data-p="peneira"`, p?.peneira ?? "", "Screen", "precos-pen-in")}
+      <span class="precos-dif-box">
+        ${inp(`data-p="dif" inputmode="text"`, p?.dif ?? "", "Diff", "precos-dif precos-pen-dif")}
+        <small class="precos-antes">${a ? esc(a) : ""}</small>
+      </span>
+      <span class="precos-ctrl">
+        <button type="button" class="btn-icon perigo" data-tirar-pen title="Remove screen" aria-label="Remove screen" ${p ? "" : "disabled"}>${icon("trash")}</button>
+      </span>
+    </div>`;
+  };
+
   const htmlLinha = (mapa, g, gi, l, li) => {
     const a = antes(mapa, g, l);
-    return `<div class="precos-linha ${a ? "mudou" : ""}" data-gi="${gi}" data-li="${li}">
+    const vagas = Math.max(VAGAS_PENEIRA, l.peneiras.length);
+    return `<div class="precos-cliente" data-li="${li}">
+    <div class="precos-linha ${a ? "mudou" : ""}">
       ${inp(`data-c="cliente"`, l.cliente, "Client", "precos-cli")}
       ${inp(`data-c="qualidade"`, l.qualidade, "Quality", "precos-qual")}
       ${inp(`data-c="padrao"`, l.padrao, "Grade", "precos-pad")}
-      <span class="precos-dif-box">
-        ${inp(`data-c="dif" inputmode="text"`, l.dif, "Diff", "precos-dif")}
-        <small class="precos-antes">${a ? esc(a) : ""}</small>
-      </span>
+      <span class="precos-dif-box"><small class="precos-antes">${a ? esc(a) : ""}</small></span>
       <span class="precos-ctrl">
         <button type="button" class="btn-icon" data-mover-linha="-1" title="Move up" aria-label="Move up" ${li === 0 ? "disabled" : ""}>${icon("up")}</button>
         <button type="button" class="btn-icon" data-mover-linha="1" title="Move down" aria-label="Move down" ${li === g.linhas.length - 1 ? "disabled" : ""}>${icon("down")}</button>
         <button type="button" class="btn-icon perigo" data-tirar-linha title="Remove client" aria-label="Remove client">${icon("trash")}</button>
       </span>
+    </div>
+    <div class="precos-pens">
+      ${Array.from({ length: vagas }, (_, pi) => htmlPen(mapa, g, l, l.peneiras[pi], pi)).join("")}
+      <div class="precos-pen-acoes">
+        <button type="button" class="link" data-add-pen>${icon("plus")}Add screen</button>
+        <button type="button" class="link" data-add-grade title="Another grade for this client, with two screens">${icon("plus")}Add grade</button>
+      </div>
+    </div>
     </div>`;
   };
 
@@ -263,7 +312,7 @@ export async function renderPrecos(link, alvo, ctx) {
       })}
       <div class="precos-barra">
         <span class="precos-estado" id="prEstado" aria-live="polite"></span>
-        <span class="dica">${icon("info")}Click any text to edit it. Diff: -22, +5 or Level. Enter jumps to the next diff.</span>
+        <span class="dica">${icon("info")}Click any text to edit it. Diff by screen: -22, +5 or Level. Enter jumps to the next diff.</span>
       </div>
       <article class="precos-folha" aria-label="Price list">
         <header class="precos-topo">
@@ -308,7 +357,7 @@ export async function renderPrecos(link, alvo, ctx) {
 
   const descartar = async () => {
     if (!(await confirmar("Discard changes?", "The list goes back to the last saved version.", "Discard"))) return;
-    dados = structuredClone(salvo ?? MODELO());
+    dados = salvo ? structuredClone(salvo) : normalizar(MODELO());
     storage.del(CHAVE_RASCUNHO);
     desenhar();
   };
@@ -357,6 +406,17 @@ export async function renderPrecos(link, alvo, ctx) {
       const a = antesExtra(extrasAnteriores(), dados.extras[ei]);
       linhaEl.classList.toggle("mudou", !!a);
       $(".precos-antes", linhaEl).textContent = a ?? "";
+    } else if (el.dataset.p) {
+      const { gi, li } = posicao(el);
+      const g = dados.grupos[gi], l = g.linhas[li];
+      const pi = Number(el.closest("[data-pi]").dataset.pi);
+      while (l.peneiras.length <= pi) l.peneiras.push(penNova()); // digitou numa vaga vazia
+      l.peneiras[pi][el.dataset.p] = el.value;
+      const linhaEl = el.closest(".precos-linha");
+      $("[data-tirar-pen]", linhaEl).disabled = false;
+      const a = antesPen(anteriores(), g, l, l.peneiras[pi]);
+      linhaEl.classList.toggle("mudou", !!a);
+      $(".precos-antes", linhaEl).textContent = a ?? "";
     } else {
       const { gi, li } = posicao(el);
       if (li == null) dados.grupos[gi][el.dataset.c] = el.value;
@@ -401,7 +461,20 @@ export async function renderPrecos(link, alvo, ctx) {
 
     if (b.matches("[data-add-linha]")) {
       dados.grupos[gi].linhas.push(linhaNova());
-      desenhar(`.precos-grupo[data-gi="${gi}"] .precos-linha:last-child .precos-cli`);
+      desenhar(`.precos-grupo[data-gi="${gi}"] .precos-cliente:last-child .precos-cli`);
+    } else if (b.matches("[data-add-grade]")) {
+      // outro grade do mesmo cliente, logo abaixo, já com as duas peneiras vazias
+      const l = dados.grupos[gi].linhas[li];
+      dados.grupos[gi].linhas.splice(li + 1, 0, linhaNova(l.cliente, l.qualidade));
+      desenhar(`.precos-grupo[data-gi="${gi}"] .precos-cliente[data-li="${li + 1}"] .precos-pad`);
+    } else if (b.matches("[data-add-pen]")) {
+      const ps = dados.grupos[gi].linhas[li].peneiras;
+      while (ps.length < VAGAS_PENEIRA) ps.push(penNova()); // as vagas da tela viram linhas antes da nova
+      ps.push(penNova());
+      desenhar(`.precos-grupo[data-gi="${gi}"] .precos-cliente[data-li="${li}"] .precos-pen[data-pi="${ps.length - 1}"] .precos-pen-in`);
+    } else if (b.matches("[data-tirar-pen]")) {
+      dados.grupos[gi].linhas[li].peneiras.splice(Number(b.closest("[data-pi]").dataset.pi), 1);
+      desenhar();
     } else if (b.matches("[data-add-grupo]")) {
       dados.grupos.push({ nome: "", linhas: [linhaNova()] });
       desenhar(`.precos-grupo[data-gi="${dados.grupos.length - 1}"] .precos-pais`);
@@ -426,7 +499,7 @@ export async function renderPrecos(link, alvo, ctx) {
       desenhar();
     } else if (b.matches("[data-tirar-grupo]")) {
       const g = dados.grupos[gi];
-      const cheias = g.linhas.filter((l) => CAMPOS.some((c) => l[c].trim())).length;
+      const cheias = g.linhas.filter(linhaCheia).length;
       if (cheias && !(await confirmar("Remove group?", `${esc(g.nome.trim() || "This group")} and its ${cheias} client${cheias === 1 ? "" : "s"} leave the list.`, "Remove"))) return;
       dados.grupos.splice(gi, 1);
       desenhar();
@@ -484,6 +557,8 @@ export async function renderPrecos(link, alvo, ctx) {
 // =====================================================================
 // IMAGEM (e base do PDF): sempre no tema claro, em inglês, largura fixa
 // =====================================================================
+const menos = (v) => v.replace(/^-(?=\d)/, "−");
+
 function montarImagem(d) {
   const caixa = document.createElement("div");
   caixa.setAttribute("data-sem-traducao", "");
@@ -492,11 +567,20 @@ function montarImagem(d) {
     ${g.nome ? `<div style="padding:11px 20px;background:${COR.claro};border-bottom:1px solid ${COR.borda};font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:${COR.brand}">${esc(g.nome)}</div>` : ""}
     <table style="width:100%;border-collapse:collapse">${g.linhas.map((l, i) => {
       const borda = i ? `border-top:1px solid ${COR.borda};` : "";
+      const abaixo = peneirasAbaixo(l);
       return `<tr>
         <td style="${borda}padding:11px 20px"><span style="font-weight:600">${esc(l.cliente)}</span>${l.qualidade ? ` <span style="color:${COR.texto2}">${esc(l.qualidade)}</span>` : ""}</td>
         <td style="${borda}padding:11px 8px;width:96px;text-align:center">${l.padrao ? `<span style="display:inline-block;padding:2px 11px;border-radius:999px;background:${COR.claro};color:${COR.brand};font-weight:600;font-size:13.5px">${esc(l.padrao)}</span>` : ""}</td>
-        <td style="${borda}padding:11px 20px;width:96px;text-align:right;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;color:${COR.faixa};white-space:nowrap">${esc(l.dif.replace(/^-(?=\d)/, "−")) || "–"}</td>
+        <td style="${borda}padding:11px 20px;width:96px;text-align:right;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;color:${COR.faixa};white-space:nowrap">${esc(menos(difDaLinha(l))) || (abaixo.length ? "" : "–")}</td>
+      </tr>${abaixo.map((p, pi) => {
+        // peneiras coladas no cliente, sem borda entre elas; a última fecha o bloco com o respiro normal
+        const pad = (lado) => `padding:${pi ? 3 : 0}px ${lado}px ${pi === abaixo.length - 1 ? 11 : 3}px`;
+        return `<tr>
+        <td style="${pad(20)} 38px;color:${COR.texto2};font-size:14px">↳</td>
+        <td style="${pad(8)};text-align:center">${p.peneira ? `<span style="display:inline-block;padding:1px 10px;border-radius:999px;border:1px solid ${COR.borda};background:#fff;color:${COR.brand};font-weight:600;font-size:13px;white-space:nowrap">${esc(p.peneira)}</span>` : ""}</td>
+        <td style="${pad(20)};text-align:right;font-weight:700;font-size:15.5px;font-variant-numeric:tabular-nums;color:${COR.faixa};white-space:nowrap">${esc(menos(p.dif)) || "–"}</td>
       </tr>`;
+      }).join("")}`;
     }).join("")}</table>
   </div>`;
   caixa.innerHTML = `

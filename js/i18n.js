@@ -851,7 +851,10 @@ const PT = {
   "Copy as text, ready to paste on WhatsApp": "Copiar como texto, pronto para colar no WhatsApp",
   "Copy the image to paste on WhatsApp Web, Teams or e-mail": "Copiar a imagem para colar no WhatsApp Web, Teams ou e-mail",
   "Download as an image (PNG)": "Baixar como imagem (PNG)", "Download as PDF": "Baixar como PDF",
-  "Click any text to edit it. Diff: -22, +5 or Level. Enter jumps to the next diff.": "Clique em qualquer texto para editar. Dif: -22, +5 ou Level. Enter vai para o próximo dif.",
+  "Click any text to edit it. Diff by screen: -22, +5 or Level. Enter jumps to the next diff.":
+    "Clique em qualquer texto para editar. Dif por peneira: -22, +5 ou Level. Enter vai para o próximo dif.",
+  "Add screen": "Incluir peneira", "Remove screen": "Tirar peneira", "Add grade": "Incluir padrão",
+  "Another grade for this client, with two screens": "Outro padrão para este cliente, com duas peneiras",
   "New list: adjust it and click Save.": "Lista nova: ajuste e clique em Salvar.", "Unsaved changes": "Alterações não salvas",
   "Discard": "Descartar", "All changes saved": "Tudo salvo", "Discard changes?": "Descartar alterações?",
   "The list goes back to the last saved version.": "A lista volta para a última versão salva.", "Prices saved.": "Preços salvos.",
