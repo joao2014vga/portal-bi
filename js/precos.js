@@ -562,52 +562,57 @@ const menos = (v) => v.replace(/^-(?=\d)/, "−");
 function montarImagem(d) {
   const caixa = document.createElement("div");
   caixa.setAttribute("data-sem-traducao", "");
-  caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:760px;background:${COR.fundo};color:${COR.texto};font-family:${FONTE};font-size:15px;line-height:1.4`;
-  const grupo = (g) => `<div style="background:#fff;border:1px solid ${COR.borda};border-radius:12px;margin-bottom:14px;overflow:hidden">
-    ${g.nome ? `<div style="padding:11px 20px;background:${COR.claro};border-bottom:1px solid ${COR.borda};font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:${COR.brand}">${esc(g.nome)}</div>` : ""}
-    <table style="width:100%;border-collapse:collapse">${g.linhas.map((l, i) => {
-      const borda = i ? `border-top:1px solid ${COR.borda};` : "";
-      const abaixo = peneirasAbaixo(l);
-      return `<tr>
-        <td style="${borda}padding:11px 20px"><span style="font-weight:600">${esc(l.cliente)}</span>${l.qualidade ? ` <span style="color:${COR.texto2}">${esc(l.qualidade)}</span>` : ""}</td>
-        <td style="${borda}padding:11px 8px;width:96px;text-align:center">${l.padrao ? `<span style="display:inline-block;padding:2px 11px;border-radius:999px;background:${COR.claro};color:${COR.brand};font-weight:600;font-size:13.5px">${esc(l.padrao)}</span>` : ""}</td>
-        <td style="${borda}padding:11px 20px;width:96px;text-align:right;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums;color:${COR.faixa};white-space:nowrap">${esc(menos(difDaLinha(l))) || (abaixo.length ? "" : "–")}</td>
-      </tr>${abaixo.map((p, pi) => {
-        // peneiras coladas no cliente, sem borda entre elas; a última fecha o bloco com o respiro normal
-        const pad = (lado) => `padding:${pi ? 3 : 0}px ${lado}px ${pi === abaixo.length - 1 ? 11 : 3}px`;
+  caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:760px;background:${COR.fundo};color:${COR.texto};font-family:${FONTE};font-size:18px;line-height:1.35`;
+  // letra grande (a imagem é lida no celular) e a peneira numa coluna própria, na mesma linha do cliente:
+  // cada cliente ocupa uma linha por peneira, e não uma linha a mais só para o grade
+  const comPeneira = d.grupos.some((g) => g.linhas.some((l) => l.peneiras.some((p) => p.peneira)));
+  const W = { grade: 104, pen: 104, dif: 104 };
+  const cols = `<colgroup><col><col style="width:${W.grade}px">${comPeneira ? `<col style="width:${W.pen}px">` : ""}<col style="width:${W.dif + 22}px"></colgroup>`;
+  const chip = (t, borda) => `<span style="display:inline-block;padding:3px 12px;border-radius:999px;${borda ? `border:1.5px solid ${COR.borda};background:#fff` : `background:${COR.claro}`};color:${COR.brand};font-weight:600;font-size:16px;white-space:nowrap">${esc(t)}</span>`;
+  const cabecaSecao = (t) => `<div style="padding:12px 22px;background:${COR.claro};border-bottom:1px solid ${COR.borda};font-size:15px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:${COR.brand}">${esc(t)}</div>`;
+  const cartao = (miolo) => `<div style="background:#fff;border:1px solid ${COR.borda};border-radius:14px;margin-bottom:16px;overflow:hidden">${miolo}</div>`;
+  const grupo = (g) => cartao(`${g.nome ? cabecaSecao(g.nome) : ""}
+    <table style="width:100%;border-collapse:collapse;table-layout:fixed">${cols}${g.linhas.map((l, i) => {
+      const n = Math.max(1, l.peneiras.length);
+      return Array.from({ length: n }, (_, k) => {
+        const p = l.peneiras[k];
+        // as peneiras do mesmo cliente ficam juntas; só a primeira linha do cliente tem a borda de cima
+        const v = `padding-top:${k ? 4 : 15}px;padding-bottom:${k === n - 1 ? 15 : 4}px;${!k && i ? `border-top:1px solid ${COR.borda};` : ""}`;
         return `<tr>
-        <td style="${pad(20)} 38px;color:${COR.texto2};font-size:14px">↳</td>
-        <td style="${pad(8)};text-align:center">${p.peneira ? `<span style="display:inline-block;padding:1px 10px;border-radius:999px;border:1px solid ${COR.borda};background:#fff;color:${COR.brand};font-weight:600;font-size:13px;white-space:nowrap">${esc(p.peneira)}</span>` : ""}</td>
-        <td style="${pad(20)};text-align:right;font-weight:700;font-size:15.5px;font-variant-numeric:tabular-nums;color:${COR.faixa};white-space:nowrap">${esc(menos(p.dif)) || "–"}</td>
-      </tr>`;
-      }).join("")}`;
-    }).join("")}</table>
-  </div>`;
+          <td style="${v}padding-left:22px;padding-right:8px">${k ? "" : `<span style="font-weight:600;font-size:19px">${esc(l.cliente)}</span>${l.qualidade ? ` <span style="color:${COR.texto2};font-size:17px">${esc(l.qualidade)}</span>` : ""}`}</td>
+          <td style="${v}text-align:center">${!k && l.padrao ? chip(l.padrao) : ""}</td>
+          ${comPeneira ? `<td style="${v}text-align:center">${p?.peneira ? chip(p.peneira, true) : ""}</td>` : ""}
+          <td style="${v}padding-right:22px;text-align:right;font-weight:700;font-size:21px;font-variant-numeric:tabular-nums;color:${COR.faixa};white-space:nowrap">${esc(menos(p?.dif ?? "")) || "–"}</td>
+        </tr>`;
+      }).join("");
+    }).join("")}</table>`);
+  const rotulo = (t, alinha) => `<td style="padding:0 ${alinha === "right" ? "22px" : "0"} 8px ${alinha === "left" ? "23px" : "0"};text-align:${alinha}">${t}</td>`;
   caixa.innerHTML = `
-    <div style="background:${COR.faixa};padding:22px 28px;display:flex;align-items:center;gap:18px">
-      <div style="width:70px;height:70px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex:none">
-        <img src="assets/logo_brascof.png" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:50%"></div>
+    <div style="background:${COR.faixa};padding:26px 32px;display:flex;align-items:center;gap:20px">
+      <div style="width:84px;height:84px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;flex:none">
+        <img src="assets/logo_brascof.png" alt="" style="width:78px;height:78px;object-fit:contain;border-radius:50%"></div>
       <div style="flex:1;min-width:0">
-        <div style="font-size:28px;font-weight:700;color:#fff;line-height:1.2">${esc(d.titulo || "Prices")}</div>
-        ${d.periodo ? `<div style="font-size:16px;color:rgba(255,255,255,.82);margin-top:3px">${esc(d.periodo)}</div>` : ""}
+        <div style="font-size:34px;font-weight:700;color:#fff;line-height:1.15">${esc(d.titulo || "Prices")}</div>
+        ${d.periodo ? `<div style="font-size:19px;color:rgba(255,255,255,.85);margin-top:4px">${esc(d.periodo)}</div>` : ""}
       </div>
-      <div style="border:1.5px solid rgba(255,255,255,.75);border-radius:999px;padding:4px 14px;font-size:14px;font-weight:600;color:#fff;white-space:nowrap">${esc(dataCurta(new Date().toISOString()))}</div>
+      <div style="border:1.5px solid rgba(255,255,255,.75);border-radius:999px;padding:5px 16px;font-size:17px;font-weight:600;color:#fff;white-space:nowrap">${esc(dataCurta(new Date().toISOString()))}</div>
     </div>
-    <div style="padding:20px 28px 6px">
+    <div style="padding:20px 24px 6px">
+      <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${COR.texto2}">${cols}<tr>
+        ${rotulo("Client", "left")}${rotulo("Grade", "center")}${comPeneira ? rotulo("Screen", "center") : ""}${rotulo("Diff", "right")}
+      </tr></table>
       ${d.grupos.map(grupo).join("")}
-      ${d.extras.length ? `<div style="background:#fff;border:1px solid ${COR.borda};border-radius:12px;margin-bottom:14px;overflow:hidden">
-        <div style="padding:11px 20px;background:${COR.claro};border-bottom:1px solid ${COR.borda};font-size:13px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:${COR.brand}">Extras</div>
+      ${d.extras.length ? cartao(`${cabecaSecao("Extras")}
         <table style="width:100%;border-collapse:collapse">${d.extras.map((x, i) => {
           const borda = i ? `border-top:1px solid ${COR.borda};` : "";
-          return `<tr><td style="${borda}padding:11px 20px;font-weight:600">${esc(x.nome)}</td>
-            <td style="${borda}padding:11px 20px;text-align:right;font-weight:700;font-size:16px;color:${COR.faixa};white-space:nowrap">${esc(x.valor) || "–"}</td></tr>`;
-        }).join("")}</table>
-      </div>` : ""}
-      ${d.nota ? `<div style="background:#fff;border:1px solid ${COR.borda};border-left:4px solid ${COR.faixa};border-radius:10px;padding:12px 18px;margin-bottom:14px">
+          return `<tr><td style="${borda}padding:14px 22px;font-weight:600;font-size:19px">${esc(x.nome)}</td>
+            <td style="${borda}padding:14px 22px;text-align:right;font-weight:700;font-size:20px;color:${COR.faixa};white-space:nowrap">${esc(x.valor) || "–"}</td></tr>`;
+        }).join("")}</table>`) : ""}
+      ${d.nota ? `<div style="background:#fff;border:1px solid ${COR.borda};border-left:5px solid ${COR.faixa};border-radius:12px;padding:14px 20px;margin-bottom:16px;font-size:17.5px">
         ${d.nota.split("\n").map((t) => (t ? `<div style="padding:2px 0;font-weight:500">${esc(t)}</div>` : `<div style="height:8px"></div>`)).join("")}
       </div>` : ""}
     </div>
-    <div style="padding:0 30px 18px;text-align:right;font-size:12.5px;color:${COR.texto2}">Brascof · internal use</div>`;
+    <div style="padding:0 30px 20px;text-align:right;font-size:14px;color:${COR.texto2}">Brascof · internal use</div>`;
   return caixa;
 }
 
