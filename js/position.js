@@ -3319,8 +3319,10 @@ async function painelComercial(alvo, carga, ctx) {
       cx.disabled = true;
       try {
         await ctx.api.marcarHacofco(ctr, on);
-        if (on) hacofco.set(ctr, { contrato: ctr, marcado_por: tr("you"), marcado_em: new Date().toISOString() });
+        if (on) hacofco.set(ctr, { contrato: ctr, marcado_por: null, marcado_em: new Date().toISOString() });
         else hacofco.delete(ctr);
+        // a lista do banco: quem marcou e o que os outros marcaram enquanto isso
+        hacofco = (await ctx.api.hacofcoMarcados().catch(() => null)) ?? hacofco;
       } catch (e) {
         cx.checked = !on;
         toast(e.message, "erro");
