@@ -3177,10 +3177,65 @@ async function painelComercial(alvo, carga, ctx) {
   const rotFix = (s) => (!s ? "—" : /totalmente/i.test(s) ? tr("Fixed") : /parcial/i.test(s) ? tr("Partly fixed") : /pendente/i.test(s) ? tr("To fix") : s);
   const clsFix = (s) => (/totalmente/i.test(s ?? "") ? "ok" : /parcial/i.test(s ?? "") ? "alerta" : /pendente/i.test(s ?? "") ? "neutro" : "");
 
-  const desenharContratos = () => {
+  // contratos marcados para passar para a HACOFCO (gravados no banco, iguais para todos)
+  let hacofco;                           // Map contrato → { marcado_por, marcado_em }; null = sem a tabela
+  let ctrSoHac = false;                  // mostrar só os marcados
+  const marcado = (r) => !!hacofco?.has(r.contrato);
+  const caixaHac = (r) => {
+    const m = hacofco?.get(r.contrato);
+    const dica = m ? `${tr("Marked")}${m.marcado_por ? ` ${tr("by")} ${m.marcado_por}` : ""}${m.marcado_em ? ` · ${dataHoraBR(m.marcado_em)}` : ""}` : tr("Mark to pass to HACOFCO");
+    return `<td class="pos-ctr-hac"><label title="${esc(dica)}"><input type="checkbox" data-hac="${esc(r.contrato)}" ${m ? "checked" : ""} aria-label="${esc(`HACOFCO · ${r.contrato}`)}"></label></td>`;
+  };
+  const somaHac = (rows) => {
+    const sel = rows.filter(marcado);
+    return sel.length ? `<td class="pos-ctr-hac num"><span class="pos-ctr-hac-n" title="${esc(tr("Marked for HACOFCO"))}">✓ ${fmtN(sel.length)} · ${fmtN(sel.reduce((s, r) => s + (r.saldo ?? 0), 0))}</span></td>` : "<td></td>";
+  };
+
+  // Excel com os contratos marcados (todos, qualquer que seja o filtro da tela)
+  const exportarHacofco = async (botao) => {
+    const rows = dados.filter(marcado).sort((a, b) => (a._emb || "~").localeCompare(b._emb || "~") || a._cliente.localeCompare(b._cliente) || String(a.contrato).localeCompare(String(b.contrato)));
+    if (!rows.length) { toast(tr("No contract marked for HACOFCO yet."), "erro"); return; }
+    botao.disabled = true;
+    try {
+      const XLSX = await carregarXlsx();
+      const data = (iso) => (iso ? new Date(`${iso.slice(0, 10)}T12:00:00`) : null);
+      const n2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
+      const cab = ["Shipment", "Client", "Contract", "Issued", "Quality", "Screen", "Specification", "Variety", "Bags", "To be delivered",
+        "Fixation", "Market", "Fix month", "Diff", "Fixed", "Final price", "Unit", "Marked by", "Marked on"];
+      const linhas = rows.map((r) => {
+        const m = hacofco.get(r.contrato);
+        return [r._emb ? data(`${r._emb}-01`) : null, r._cliente, r.contrato, data(r.emissao), r.padrao ?? "", r.peneira ?? "", r.qualidade ?? "", r.especie ?? "",
+          r.sacas ?? 0, r.saldo ?? 0, rotFix(r.status_fix), r.bolsa ?? "", r.fixar_mes ? data(r.fixar_mes) : null, n2(r._dif),
+          (r._fixado ?? 0) > 0 ? n2(r._fixado) : null, (r._final ?? 0) > 0 ? n2(r._final) : null, unidadeCurta(r.unidade),
+          m?.marcado_por ?? "", m?.marcado_em ? data(m.marcado_em) : null];
+      });
+      const tot = ["Total", "", `${rows.length} ${tr(rows.length === 1 ? "contract" : "contracts")}`, null, "", "", "", "",
+        rows.reduce((s, r) => s + (r.sacas ?? 0), 0), rows.reduce((s, r) => s + (r.saldo ?? 0), 0)];
+      const ws = XLSX.utils.aoa_to_sheet([cab.map(tr), ...linhas, tot], { cellDates: true, dateNF: "dd/mm/yyyy" });
+      ws["!cols"] = [10, 26, 16, 11, 7, 12, 60, 10, 9, 12, 11, 9, 10, 8, 9, 11, 6, 12, 11].map((wch) => ({ wch }));
+      ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: cab.length - 1 } }) };
+      for (const [ref, c] of Object.entries(ws)) {
+        if (ref[0] === "!" || /^[A-Z]+1$/.test(ref)) continue;
+        if (/^A\d+$/.test(ref) && c.t === "d") c.z = "mmm/yyyy";
+        else if (/^M\d+$/.test(ref) && c.t === "d") c.z = "mmm/yy";
+        else if (/^[IJ]\d+$/.test(ref) && c.t === "n") c.z = "#,##0";
+        else if (/^[NOP]\d+$/.test(ref) && c.t === "n") c.z = "#,##0.00;(#,##0.00)";
+      }
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "HACOFCO");
+      XLSX.writeFile(wb, `HACOFCO contracts ${hojeIso()}.xlsx`);
+    } catch (e) {
+      toast(e.message, "erro");
+    } finally {
+      botao.disabled = false;
+    }
+  };
+
+  const desenharContratos = async () => {
     limparGraficos();
+    if (hacofco === undefined) hacofco = (await ctx.api.hacofcoMarcados?.().catch(() => null)) ?? null;
     const q = norm(ctrBusca);
-    const base = dados.filter((r) => (ctrMostrar === "todos" || (r.saldo ?? 0) >= 1)
+    const base = dados.filter((r) => (ctrMostrar === "todos" || (r.saldo ?? 0) >= 1) && (!ctrSoHac || marcado(r))
       && (!ctrDe || (r._emb && r._emb >= ctrDe)) && (!ctrAte || (r._emb && r._emb <= ctrAte))
       && (!q || norm(`${r._cliente} ${r.contrato} ${r.padrao ?? ""} ${r.peneira ?? ""} ${r.qualidade ?? ""}`).includes(q)));
     const mesesEmb = [...new Set(dados.map((r) => r._emb).filter(Boolean))].sort();
@@ -3201,7 +3256,7 @@ async function painelComercial(alvo, carga, ctx) {
     const tog = (id, ab) => `<button type="button" class="pos-com-tog" data-no="${esc(id)}" aria-expanded="${ab}" title="${ab ? "Collapse" : "Expand"}">${ab ? "⊟" : "⊞"}</button>`;
     const totais = (rows) => {
       const mg = medidasComercial(rows);
-      return `<td class="num">${fmtN(mg.contratos)}</td>${celNum(mg.sacas)}${celNum(mg.saldo)}<td></td><td></td><td class="num">${difMista(mg, rows)}</td><td></td><td class="num">${fmtPrecoMedio(precoMedio(rows))}</td>`;
+      return `<td class="num">${fmtN(mg.contratos)}</td>${celNum(mg.sacas)}${celNum(mg.saldo)}<td></td><td></td><td class="num">${difMista(mg, rows)}</td><td></td>${somaHac(rows)}<td class="num">${fmtPrecoMedio(precoMedio(rows))}</td>`;
     };
     const linhas = grupos.flatMap(({ k: k0, rows }) => {
       const idC = `${ctrOrdem}\u0001${k0}`, abC = aberto(idC);
@@ -3218,6 +3273,7 @@ async function painelComercial(alvo, carga, ctx) {
                 <td>${esc([r.bolsa, r.fixar_mes ? rotMes(mesIso(r.fixar_mes)) : null].filter(Boolean).join(" · ") || "—")}</td>
                 <td class="num">${fmtDif(r._dif)}</td>
                 <td class="num">${(r._fixado ?? 0) > 0 ? fmtN(r._fixado, 2) : "—"}</td>
+                ${caixaHac(r)}
                 <td class="num">${(r._final ?? 0) > 0 ? `<strong>${fmtN(r._final, 2)}</strong> <span class="muted">${esc(unidadeCurta(r.unidade))}</span>` : "—"}</td>
               </tr>`))];
         }))];
@@ -3225,9 +3281,14 @@ async function painelComercial(alvo, carga, ctx) {
     const mT = medidasComercial(base);
     const opMes = (sel, vazio) => `<option value="">${esc(vazio)}</option>${mesesEmb.map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${esc(rotMesLongo(m))}</option>`).join("")}`;
 
+    const nHac = dados.filter(marcado).length;
+    const rolagem = $(".pos-ctr", alvo)?.closest(".tabela-wrap")?.scrollTop ?? 0; // marcar não perde o lugar na tabela
     alvo.innerHTML = `
     ${abasNoPainel()}
+    ${hacofco === null ? `<p class="muted pos-nota pos-nota-bloco">${icon("info")} The HACOFCO list could not be loaded (run section 41 of supabase/schema.sql, or check your access to Dashboard Sales).</p>` : ""}
     <div class="pos-filtros">
+      <label class="pos-ctr-so-hac"><input type="checkbox" id="ctrSoHac" ${ctrSoHac ? "checked" : ""}><span>Only HACOFCO</span></label>
+      <button type="button" class="btn" id="ctrExportar" ${nHac ? "" : "disabled"} title="Download the contracts marked for HACOFCO">${icon("download")}<span>Export HACOFCO (${fmtN(nHac)})</span></button>
       ${segmentos("ctrOrdem", [["mes", "Month › client"], ["cliente", "Client › month"]], ctrOrdem)}
       ${segmentos("ctrMostrar", [["abertos", "Open contracts"], ["todos", "All contracts"]], ctrMostrar)}
       <label class="pos-mes"><span>Shipment from</span><select id="ctrDe">${opMes(ctrDe, tr("Any"))}</select></label>
@@ -3240,13 +3301,32 @@ async function painelComercial(alvo, carga, ctx) {
     <section class="pos-card">
       <div class="tabela-wrap pos-tabela pos-com-alto"><table class="tabela tabela-num pos-com-arvore pos-ctr">
         <thead><tr><th>${ctrOrdem === "mes" ? "Shipment · client · contract" : "Client · shipment · contract"}</th><th>Quality · screen · specification</th><th class="num">Contracts</th><th class="num">Bags</th><th class="num">To be delivered</th>
-          <th>Fixation</th><th>Market · month</th><th class="num">Diff</th><th class="num">Fixed</th><th class="num">Final price</th></tr></thead>
-        <tbody>${linhas.join("") || `<tr><td colspan="10" class="vazio-td">No contracts with these filters.</td></tr>`}</tbody>
-        ${clientes.size ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.size)} ${esc(tr(clientes.size === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td><td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
+          <th>Fixation</th><th>Market · month</th><th class="num">Diff</th><th class="num">Fixed</th><th class="pos-ctr-hac" title="Mark the contracts to pass to HACOFCO">HACOFCO</th><th class="num">Final price</th></tr></thead>
+        <tbody>${linhas.join("") || `<tr><td colspan="11" class="vazio-td">No contracts with these filters.</td></tr>`}</tbody>
+        ${clientes.size ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.size)} ${esc(tr(clientes.size === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td>${somaHac(base)}<td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
       </table></div>
     </section>`;
 
     ligarAbasNoPainel();
+    const caixaTabela = $(".pos-ctr", alvo)?.closest(".tabela-wrap");
+    if (caixaTabela) caixaTabela.scrollTop = rolagem;
+    $("#ctrSoHac", alvo).addEventListener("change", (e) => { ctrSoHac = e.target.checked; desenhar(); });
+    $("#ctrExportar", alvo).addEventListener("click", (e) => exportarHacofco(e.currentTarget));
+    // marcar / desmarcar: grava na hora (para todos) e redesenha os totais
+    $$("input[data-hac]", alvo).forEach((cx) => cx.addEventListener("change", async () => {
+      const ctr = cx.dataset.hac, on = cx.checked;
+      if (!hacofco) { cx.checked = !on; toast(tr("The HACOFCO list is not available."), "erro"); return; }
+      cx.disabled = true;
+      try {
+        await ctx.api.marcarHacofco(ctr, on);
+        if (on) hacofco.set(ctr, { contrato: ctr, marcado_por: tr("you"), marcado_em: new Date().toISOString() });
+        else hacofco.delete(ctr);
+      } catch (e) {
+        cx.checked = !on;
+        toast(e.message, "erro");
+      }
+      desenhar();
+    }));
     ligarSegmentos(alvo, "ctrMostrar", (v) => { ctrMostrar = v; desenhar(); });
     ligarSegmentos(alvo, "ctrOrdem", (v) => { ctrOrdem = v; ctrTrocados.clear(); desenhar(); });
     $("#ctrDe", alvo).addEventListener("change", (e) => { ctrDe = e.target.value; desenhar(); });

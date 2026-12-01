@@ -281,6 +281,19 @@ async function criarApiSupabase() {
       if (error || !data) return null;
       return { ...montarCarga(data), id: data.carga_id, publicada: true };
     },
+    // Dashboard Sales, aba Contracts: contratos marcados para passar para a HACOFCO
+    // (Map contrato → { marcado_por, marcado_em }; null = tabela ainda não criada)
+    async hacofcoMarcados() {
+      const { data, error } = await sb.from("bi_comercial_hacofco").select("contrato, marcado_por, marcado_em");
+      if (error) return null;
+      return new Map(data.map((r) => [r.contrato, r]));
+    },
+    async marcarHacofco(contrato, marcado) {
+      const { error } = marcado
+        ? await sb.from("bi_comercial_hacofco").upsert({ contrato }, { onConflict: "contrato", ignoreDuplicates: true })
+        : await sb.from("bi_comercial_hacofco").delete().eq("contrato", contrato);
+      if (error) throw new Error(/row-level security|permission/i.test(error.message ?? "") ? "You cannot change this list. Ask the administrator for access to Dashboard Sales." : traduzErro(error.message));
+    },
     // a publicação mais recente (de qualquer fonte), para o lembrete das 15:00
     async positionPublicacao() {
       const { data, error } = await sb.from("bi_position_publicada").select("data_ref, publicado_em, publicado_por")

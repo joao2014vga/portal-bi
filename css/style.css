@@ -738,6 +738,11 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .pos-ctr .pos-ctr-linha td { vertical-align: top; }
 .pos-ctr .pos-com-n1 td:first-child { font-weight: 600; color: var(--texto-2); }
 .pos-ctr .pill { white-space: nowrap; }
+.pos-ctr .pos-ctr-hac { text-align: center; width: 1%; white-space: nowrap; }
+.pos-ctr .pos-ctr-hac input { width: 17px; height: 17px; cursor: pointer; accent-color: var(--brand); }
+.pos-ctr .pos-ctr-hac-n { font-size: 12px; font-weight: 600; color: var(--brand); }
+.pos-ctr-so-hac { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+.pos-ctr-so-hac input { width: 16px; height: 16px; accent-color: var(--brand); }
 @media (max-width: 1200px) { .pos-kpis-fix.pos-kpis-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .pos-kpis-fix.pos-kpis-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Nova operação de futuros (colunas A–L da OpenFutures) */

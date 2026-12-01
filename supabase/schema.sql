@@ -2292,3 +2292,30 @@ update public.bi_dashboards
 set titulo = 'Dashboard Purchases & Domestic Sales',
     descricao = 'Purchases and domestic sales: bags by month, suppliers and clients, brokers, average diffs per quality, bags to receive and to deliver, and fixations.'
 where link = 'portal:position-purchasing';
+
+-- =====================================================================
+-- 41. DASHBOARD SALES, ABA CONTRACTS: CONTRATOS MARCADOS PARA PASSAR PARA A HACOFCO
+-- Uma linha por contrato de exportação marcado; quem vê o Dashboard Sales marca e desmarca.
+-- =====================================================================
+create table if not exists public.bi_comercial_hacofco (
+  contrato text primary key,
+  marcado_por text,
+  marcado_em timestamptz not null default now()
+);
+alter table public.bi_comercial_hacofco enable row level security;
+drop policy if exists bi_comercial_hacofco_select on public.bi_comercial_hacofco;
+drop policy if exists bi_comercial_hacofco_insert on public.bi_comercial_hacofco;
+drop policy if exists bi_comercial_hacofco_delete on public.bi_comercial_hacofco;
+create policy bi_comercial_hacofco_select on public.bi_comercial_hacofco for select using (public.bi_ve_painel('portal:position-commercial'));
+create policy bi_comercial_hacofco_insert on public.bi_comercial_hacofco for insert with check (public.bi_ve_painel('portal:position-commercial'));
+create policy bi_comercial_hacofco_delete on public.bi_comercial_hacofco for delete using (public.bi_ve_painel('portal:position-commercial'));
+grant select, insert, delete on public.bi_comercial_hacofco to authenticated;
+create or replace function public.bi_comercial_hacofco_autor() returns trigger
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  new.marcado_por := (select nullif(split_part(nome, ' ', 1), '') from public.bi_perfis where id = auth.uid());
+  new.marcado_em := now();
+  return new;
+end $$;
+drop trigger if exists bi_comercial_hacofco_autor on public.bi_comercial_hacofco;
+create trigger bi_comercial_hacofco_autor before insert on public.bi_comercial_hacofco for each row execute function public.bi_comercial_hacofco_autor();
