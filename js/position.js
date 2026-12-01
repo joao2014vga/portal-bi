@@ -3148,9 +3148,110 @@ async function painelComercial(alvo, carga, ctx) {
     if (porDif.length) await semQuebrar(graficoQualidades, $("#gCliDif", alvo), porDif, selecionarBc, bcCli);
   };
 
+  // ------------------------------------------------------------- aba Contracts
+  // Cliente > mês de embarque > contrato, com o preço (fixação, bolsa, diff, fixado, final)
+  // e a qualidade (BC, peneira e a especificação do contrato). Cliente e mês mostram os totais.
+  const temPreco = dados.some((r) => r.status_fix != null || r.vlr_final != null);
+  let ctrMostrar = "abertos";            // "abertos" (saldo ≥ 1) ou "todos"
+  let ctrBusca = "";                     // texto da busca (cliente, contrato, qualidade)
+  let ctrDe = "", ctrAte = "";           // meses de embarque (vazio = sem limite)
+  const ctrTrocados = new Set();         // nós abertos/fechados à mão (padrão: tudo fechado; com busca, aberto)
+  const unidadeCurta = (u) => (!u ? "" : /ton/i.test(u) ? "$/t" : /cts|lb/i.test(u) ? "c/lb" : u);
+  // preço médio ponderado pelas sacas, só dos contratos com preço final e na mesma unidade
+  const precoMedio = (rows) => {
+    const comPreco = rows.filter((r) => (r.vlr_final ?? 0) > 0);
+    const unids = new Set(comPreco.map((r) => unidadeCurta(r.unidade)));
+    if (!comPreco.length || unids.size !== 1) return comPreco.length ? "mixed" : null;
+    const sac = comPreco.reduce((s, r) => s + (r.sacas ?? 0), 0);
+    return sac ? { v: comPreco.reduce((s, r) => s + r.vlr_final * (r.sacas ?? 0), 0) / sac, u: [...unids][0] } : null;
+  };
+  const fmtPrecoMedio = (p) => (p == null ? "—" : p === "mixed" ? `<span class="muted">${esc(tr("mixed units"))}</span>` : `${fmtN(p.v, 2)} <span class="muted">${esc(p.u)}</span>`);
+  const rotFix = (s) => (!s ? "—" : /totalmente/i.test(s) ? tr("Fixed") : /parcial/i.test(s) ? tr("Partly fixed") : /pendente/i.test(s) ? tr("To fix") : s);
+  const clsFix = (s) => (/totalmente/i.test(s ?? "") ? "ok" : /parcial/i.test(s ?? "") ? "alerta" : /pendente/i.test(s ?? "") ? "neutro" : "");
+
+  const desenharContratos = () => {
+    limparGraficos();
+    const q = norm(ctrBusca);
+    const base = dados.filter((r) => (ctrMostrar === "todos" || (r.saldo ?? 0) >= 1)
+      && (!ctrDe || (r._emb && r._emb >= ctrDe)) && (!ctrAte || (r._emb && r._emb <= ctrAte))
+      && (!q || norm(`${r._cliente} ${r.contrato} ${r.padrao ?? ""} ${r.peneira ?? ""} ${r.qualidade ?? ""}`).includes(q)));
+    const mesesEmb = [...new Set(dados.map((r) => r._emb).filter(Boolean))].sort();
+    const porCli = new Map();
+    for (const r of base) (porCli.get(r._cliente) ?? porCli.set(r._cliente, []).get(r._cliente)).push(r);
+    const clientes = [...porCli].map(([c, rows]) => ({ c, rows, sac: rows.reduce((s, r) => s + (r.sacas ?? 0), 0) }))
+      .sort((a, b) => b.sac - a.sac || a.c.localeCompare(b.c));
+    const aberto = (id) => (q ? !ctrTrocados.has(id) : ctrTrocados.has(id));
+    const tog = (id, ab) => `<button type="button" class="pos-com-tog" data-no="${esc(id)}" aria-expanded="${ab}" title="${ab ? "Collapse" : "Expand"}">${ab ? "⊟" : "⊞"}</button>`;
+    const totais = (rows) => {
+      const mg = medidasComercial(rows);
+      return `<td class="num">${fmtN(mg.contratos)}</td>${celNum(mg.sacas)}${celNum(mg.saldo)}<td></td><td></td><td class="num">${difMista(mg, rows)}</td><td></td><td class="num">${fmtPrecoMedio(precoMedio(rows))}</td>`;
+    };
+    const linhas = clientes.flatMap(({ c, rows }) => {
+      const idC = `c\u0001${c}`, abC = aberto(idC);
+      const meses = new Map();
+      for (const r of rows) { const k = r._emb ?? ""; (meses.get(k) ?? meses.set(k, []).get(k)).push(r); }
+      return [`<tr class="pos-com-n0"><td colspan="2">${tog(idC, abC)}<strong>${esc(c)}</strong></td>${totais(rows)}</tr>`,
+        ...(!abC ? [] : [...meses.keys()].sort((a, b) => (a || "~").localeCompare(b || "~")).flatMap((mes) => {
+          const g = meses.get(mes), idM = `${idC}\u0001${mes}`, abM = aberto(idM);
+          return [`<tr class="pos-com-n1"><td colspan="2" style="padding-left:28px">${tog(idM, abM)}${esc(mes ? rotMesLongo(mes) : tr("No date"))}</td>${totais(g)}</tr>`,
+            ...(!abM ? [] : [...g].sort((a, b) => ordemPadrao(a.padrao || "~", b.padrao || "~") || String(a.contrato).localeCompare(String(b.contrato))).map((r) => `
+              <tr class="pos-com-n2 pos-ctr-linha">
+                <td style="padding-left:56px"><strong>${esc(r.contrato)}</strong>${r.emissao ? `<div class="muted pos-ctr-sub">${esc(fmtData(r.emissao))}</div>` : ""}</td>
+                <td class="pos-ctr-qual"><strong>${esc(r.padrao ?? "—")}</strong>${r.peneira ? ` · ${esc(r.peneira)}` : ""}${r.qualidade ? `<div class="pos-ctr-espec">${esc(r.qualidade)}</div>` : ""}</td>
+                <td></td>${celNum(r.sacas)}${celNum(r.saldo)}
+                <td>${r.status_fix ? `<span class="pill pill-${clsFix(r.status_fix)}">${esc(rotFix(r.status_fix))}</span>` : "—"}</td>
+                <td>${esc([r.bolsa, r.fixar_mes ? rotMes(mesIso(r.fixar_mes)) : null].filter(Boolean).join(" · ") || "—")}</td>
+                <td class="num">${fmtDif(r._dif)}</td>
+                <td class="num">${(r.vlr_fixado ?? 0) > 0 ? fmtN(r.vlr_fixado, 2) : "—"}</td>
+                <td class="num">${(r.vlr_final ?? 0) > 0 ? `<strong>${fmtN(r.vlr_final, 2)}</strong> <span class="muted">${esc(unidadeCurta(r.unidade))}</span>` : "—"}</td>
+              </tr>`))];
+        }))];
+    });
+    const mT = medidasComercial(base);
+    const opMes = (sel, vazio) => `<option value="">${esc(vazio)}</option>${mesesEmb.map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${esc(rotMesLongo(m))}</option>`).join("")}`;
+
+    alvo.innerHTML = `
+    ${abasNoPainel()}
+    <div class="pos-filtros">
+      ${segmentos("ctrMostrar", [["abertos", "Open contracts"], ["todos", "All contracts"]], ctrMostrar)}
+      <label class="pos-mes"><span>Shipment from</span><select id="ctrDe">${opMes(ctrDe, tr("Any"))}</select></label>
+      <label class="pos-mes"><span>to</span><select id="ctrAte">${opMes(ctrAte, tr("Any"))}</select></label>
+      <label class="busca sm">${icon("search")}<input type="search" id="ctrBusca" placeholder="${esc(tr("Search client, contract or quality…"))}" value="${esc(ctrBusca)}"></label>
+      <button type="button" class="link" id="ctrAbrir">Expand all</button><button type="button" class="link" id="ctrFechar">Collapse all</button>
+    </div>
+    ${temPreco ? "" : `<p class="muted pos-nota pos-nota-bloco">${icon("info")} Prices appear after the next Digisul update (or a new spreadsheet upload).</p>`}
+    <p class="muted pos-nota">${icon("info")} <span>Client › shipment month › contract. Client and month lines show the totals; the average final price is weighted by bags (fixed contracts only).</span></p>
+    <section class="pos-card">
+      <div class="tabela-wrap pos-tabela pos-com-alto"><table class="tabela tabela-num pos-com-arvore pos-ctr">
+        <thead><tr><th>Client · shipment · contract</th><th>Quality · screen · specification</th><th class="num">Contracts</th><th class="num">Bags</th><th class="num">To be delivered</th>
+          <th>Fixation</th><th>Market · month</th><th class="num">Diff</th><th class="num">Fixed</th><th class="num">Final price</th></tr></thead>
+        <tbody>${linhas.join("") || `<tr><td colspan="10" class="vazio-td">No contracts with these filters.</td></tr>`}</tbody>
+        ${clientes.length ? `<tfoot><tr class="total"><th scope="row" colspan="2">Total · ${fmtN(clientes.length)} ${esc(tr(clientes.length === 1 ? "client" : "clients"))}</th><td class="num forte">${fmtN(mT.contratos)}</td>${celNum(mT.sacas, { forte: true })}${celNum(mT.saldo, { forte: true })}<td></td><td></td><td class="num forte">${difMista(mT, base)}</td><td></td><td class="num forte">${fmtPrecoMedio(precoMedio(base))}</td></tr></tfoot>` : ""}
+      </table></div>
+    </section>`;
+
+    ligarAbasNoPainel();
+    ligarSegmentos(alvo, "ctrMostrar", (v) => { ctrMostrar = v; desenhar(); });
+    $("#ctrDe", alvo).addEventListener("change", (e) => { ctrDe = e.target.value; desenhar(); });
+    $("#ctrAte", alvo).addEventListener("change", (e) => { ctrAte = e.target.value; desenhar(); });
+    let espera;
+    $("#ctrBusca", alvo).addEventListener("input", (e) => {
+      clearTimeout(espera);
+      espera = setTimeout(() => {
+        ctrBusca = e.target.value; ctrTrocados.clear(); desenhar();
+        const b = $("#ctrBusca", alvo); b.focus(); b.setSelectionRange(b.value.length, b.value.length);
+      }, 250);
+    });
+    $$(".pos-com-tog", alvo).forEach((b) => b.addEventListener("click", () => { if (!ctrTrocados.delete(b.dataset.no)) ctrTrocados.add(b.dataset.no); desenhar(); }));
+    // abrir tudo: clientes e meses; fechar tudo: só os clientes
+    const ids = clientes.flatMap(({ c, rows }) => [`c\u0001${c}`, ...new Set(rows.map((r) => `c\u0001${c}\u0001${r._emb ?? ""}`))]);
+    $("#ctrAbrir", alvo).addEventListener("click", () => { ctrTrocados.clear(); if (!q) ids.forEach((id) => ctrTrocados.add(id)); desenhar(); });
+    $("#ctrFechar", alvo).addEventListener("click", () => { ctrTrocados.clear(); if (q) ids.forEach((id) => ctrTrocados.add(id)); desenhar(); });
+  };
+
   // abas no cabeçalho verde da página (como no Dashboard Purchases)
-  const ABAS_COM = [["geral", "Sales Overview", "chart"], ["cliente", "By client", "users"]];
-  let aba = (() => { try { return sessionStorage.getItem(CHAVE_ABA_COM) === "cliente" ? "cliente" : "geral"; } catch { return "geral"; } })();
+  const ABAS_COM = [["geral", "Sales Overview", "chart"], ["cliente", "By client", "users"], ["contratos", "Contracts", "file"]];
+  let aba = (() => { try { const a = sessionStorage.getItem(CHAVE_ABA_COM); return ABAS_COM.some(([k]) => k === a) ? a : "geral"; } catch { return "geral"; } })();
   const montarAbas = () => {
     const cab = alvo.closest(".visor")?.querySelector("header.cab");
     if (!cab) return false;
@@ -3175,7 +3276,7 @@ async function painelComercial(alvo, carga, ctx) {
   const abasNoCabecalho = montarAbas();
   const abasNoPainel = () => (abasNoCabecalho ? "" : `<div class="pos-filtros">${segmentos("comAbasSeg", ABAS_COM.map(([k, t]) => [k, t]), aba)}</div>`);
   const ligarAbasNoPainel = () => ligarSegmentos(alvo, "comAbasSeg", trocarAba);
-  const desenhar = () => (aba === "cliente" ? desenharCliente() : desenharGeral());
+  const desenhar = () => (aba === "cliente" ? desenharCliente() : aba === "contratos" ? desenharContratos() : desenharGeral());
 
   // clique fora da lista aberta fecha (uma vez por página)
   const fechar = (e) => {

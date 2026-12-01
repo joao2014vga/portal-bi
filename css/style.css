@@ -731,6 +731,13 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .btn.pos-mes-sel { border-color: var(--brand); color: var(--brand); font-weight: 600; }
 .pos-com-arvore td.pos-com-espec { white-space: normal; min-width: 320px; font-size: 12px; line-height: 1.4; color: var(--texto-2); }
 .pos-com-arvore td.pos-com-espec > div + div { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--borda); }
+/* Dashboard Sales, aba Contracts: cliente > mês > contrato com preço e qualidade */
+.pos-ctr td.pos-ctr-qual { white-space: normal; min-width: 280px; max-width: 460px; }
+.pos-ctr .pos-ctr-espec { margin-top: 3px; font-size: 12px; line-height: 1.4; color: var(--texto-2); }
+.pos-ctr .pos-ctr-sub { font-size: 11.5px; font-weight: 400; }
+.pos-ctr .pos-ctr-linha td { vertical-align: top; }
+.pos-ctr .pos-com-n1 td:first-child { font-weight: 600; color: var(--texto-2); }
+.pos-ctr .pill { white-space: nowrap; }
 @media (max-width: 1200px) { .pos-kpis-fix.pos-kpis-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 900px) { .pos-kpis-fix.pos-kpis-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Nova operação de futuros (colunas A–L da OpenFutures) */

@@ -329,7 +329,11 @@ export const DETALHES = {
     cols: [["contrato", "Contrato"], ["alertas", "Alertas"], ["referencia", "Referência"], ["embarque", "Embarque", "d"],
       ["padrao", "Padrão"], ["peneira", "Peneira"], ["especie", "Espécie"], ["sacas", "Sacas", "n"], ["saida", "Saída (sc)", "n"],
       ["saldo", "Saldo (sc)", "n"], ["diferencial", "Diferencial", "n"], ["inclusao", "Data de Inclusão", "d"], ["emissao", "Emissão", "d"],
-      ["qualidade", "Qualidade"]],
+      ["qualidade", "Qualidade"],
+      // preço de cada contrato (aba Contracts do Dashboard Sales)
+      ["status_fix", "Status Fixação"], ["bolsa", "Bolsa"], ["fixar_mes", "Fixar Mês", "d"], ["vlr_fixado", "Vlr. Fixado", "n"],
+      ["vlr_final", "Vlr. Final", "n"], ["unidade", "Unidade"], ["importador", "Importador"]],
+    opcionais: ["status_fix", "bolsa", "fixar_mes", "vlr_fixado", "vlr_final", "unidade", "importador"],
     aberto: () => true,
   },
   // Dashboard Purchases, aba Domestic Sales: todas as vendas internas (a IntSales inteira,
