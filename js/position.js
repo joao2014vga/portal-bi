@@ -3417,14 +3417,14 @@ const SEM_CORRETOR = "(no broker)";
 // textos da aba Overview: compras (Purchases Overview) ou vendas internas (Domestic Sales)
 const ROT_CP = {
   titulo: "Purchases", forn: "Supplier", fornQS: "Supplier / quality / screen", aRec: "To receive", kpiRec: "Bags to receive", dif: "Diff bica",
-  nota: "Purchases by contract issue date. Click a month, a supplier, a quality, a broker or a quality bar to filter the page; Ctrl+click to pick more than one.",
+  nota: "Purchases by contract issue date. The filters above apply to every view; click a month, a supplier, a quality, a broker or a quality bar to filter the other views; Ctrl+click to pick more than one.",
   porMes: "Purchases by month", semDados: "No purchases for these filters.", top: "Top suppliers",
   porMesSub: "Bags by contract issue month, Arabica and Conilon, with the running total of the period. Click a month to see only its purchases on the whole page.",
   matriz: "Bags per supplier · month by month", matrizMes: "Bags purchased in each month.",
 };
 const ROT_DOM = {
   titulo: "Domestic Sales", forn: "Client", fornQS: "Client / quality / screen", aRec: "To deliver", kpiRec: "Bags to deliver", dif: "Diff",
-  nota: "Domestic sales by contract issue date. Click a month, a client, a quality, a broker or a quality bar to filter the page; Ctrl+click to pick more than one.",
+  nota: "Domestic sales by contract issue date. The filters above apply to every view; click a month, a client, a quality, a broker or a quality bar to filter the other views; Ctrl+click to pick more than one.",
   porMes: "Domestic sales by month", semDados: "No domestic sales for these filters.", top: "Top clients",
   porMesSub: "Bags by contract issue month, Arabica and Conilon, with the running total of the period. Click a month to see only its sales on the whole page.",
   matriz: "Bags per client · month by month", matrizMes: "Bags sold in each month.",
@@ -3703,8 +3703,13 @@ async function painelComprasDash(alvo, carga, ctx) {
   // filtro de contrato: parte do número, sem diferenciar maiúsculas ("0459/26", "brc-0459")
   const passaBusca = (r) => !busca || String(r.contrato ?? "").toUpperCase().includes(busca.trim().toUpperCase());
   const passa = (r, exceto) => passaBusca(r) && FILTROS.every(([k, , val]) => k === exceto || !filtro[k].size || val(r).some((v) => filtro[k].has(v)));
+  // de onde veio cada escolha: "lista" (as caixas de filtro no topo) vale para TODOS os visuais;
+  // "visual" (clique num fornecedor, qualidade, corretor ou barra) filtra os outros e só destaca no próprio
+  let origem = {};
+  const exceto = (k) => (origem[k] === "visual" ? k : null);
   const selecionar = (k, v, varios) => {
     const s = filtro[k];
+    origem[k] = "visual";
     if (varios) { if (!s.delete(v)) s.add(v); }
     else if (s.size === 1 && s.has(v)) s.clear();
     else { s.clear(); s.add(v); }
@@ -3732,7 +3737,7 @@ async function painelComprasDash(alvo, carga, ctx) {
   const grupoDe = (k) => (k === "dom" ? "dom" : "cp");
   const estados = {};
   const estadoAtual = () => ({
-    dados, filtro: Object.fromEntries(Object.entries(filtro).map(([k, s]) => [k, new Set(s)])), de, ate, busca, espDif, espForn, visaoMatriz,
+    dados, filtro: Object.fromEntries(Object.entries(filtro).map(([k, s]) => [k, new Set(s)])), origem: { ...origem }, de, ate, busca, espDif, espForn, visaoMatriz,
     mesSel: new Set(mesSel), abertosForn: new Set(abertosForn),
   });
   const estadoInicial = (g) => ({
@@ -3742,6 +3747,7 @@ async function painelComprasDash(alvo, carga, ctx) {
   const aplicarEstado = (s) => {
     ({ dados, de, ate, busca, espDif, espForn, visaoMatriz } = s);
     for (const [k] of FILTROS) filtro[k] = s.filtro[k];
+    origem = { ...(s.origem ?? {}) };
     mesSel.clear(); s.mesSel.forEach((x) => mesSel.add(x));
     abertosForn.clear(); s.abertosForn.forEach((x) => abertosForn.add(x));
   };
@@ -3890,7 +3896,7 @@ async function painelComprasDash(alvo, carga, ctx) {
 
     ligarAbasNoPainel();
     $$("[data-mesfix]", alvo).forEach((b) => b.addEventListener("click", () => { if (!abertosMesFix.delete(b.dataset.mesfix)) abertosMesFix.add(b.dataset.mesfix); desenhar(); }));
-    ligarListasMulti(alvo, estadoLista, (k, valores) => { filtro[k] = new Set(valores); return desenhar(); });
+    ligarListasMulti(alvo, estadoLista, (k, valores) => { filtro[k] = new Set(valores); origem[k] = "lista"; return desenhar(); });
     $("#cpLimpar", alvo)?.addEventListener("click", () => { FILTROS.forEach(([k]) => filtro[k].clear()); mesSel.clear(); busca = ""; estadoLista.aberta = null; desenhar(); });
     $("#cpLimparMes", alvo)?.addEventListener("click", () => { mesSel.clear(); desenhar(); });
     const campo =$("#cpContrato", alvo);
@@ -3924,8 +3930,10 @@ async function painelComprasDash(alvo, carga, ctx) {
     const vencsRec = abertosRec.map((r) => r._venc).filter(Boolean).sort();
     const periodoRec = !corretoresEm && !dom ? "Due dates: …"
       : vencsRec.length ? `Due ${fmtMes(vencsRec[0])} → ${fmtMes(vencsRec.at(-1))} · any issue date` : "any issue date";
-    const semFiltro = (k) => dados.filter((r) => noPeriodo(r) && noMes(r) && passa(r, k));
-    const opcoes = (k, val, ordem) => [...new Set([...semFiltro(k).flatMap(val).filter(Boolean), ...filtro[k]])].sort(ordem);
+    // cada visual ignora só o filtro que foi clicado nele (o das listas do topo vale sempre)
+    const semFiltro = (k) => dados.filter((r) => noPeriodo(r) && noMes(r) && passa(r, exceto(k)));
+    const opcoesLista = (k) => dados.filter((r) => noPeriodo(r) && noMes(r) && passa(r, k));
+    const opcoes = (k, val, ordem) => [...new Set([...opcoesLista(k).flatMap(val).filter(Boolean), ...filtro[k]])].sort(ordem);
 
     // corretagem: uma linha por corretor do contrato (como no Espelho de Corretagem), só com os
     // contratos já entregues por inteiro (os a entregar ainda podem estar sem preço, a fixar)
@@ -4060,7 +4068,7 @@ async function painelComprasDash(alvo, carga, ctx) {
       ${mesSel.size ? `<button type="button" class="btn pos-mes-sel" id="cpLimparMes" title="${esc(tr("Show the whole period"))}">${icon("x")}<span>${esc(tr("Month"))}: ${esc(nomesMeses)}</span></button>` : ""}
       ${algumFiltro || busca ? `<button type="button" class="btn" id="cpLimpar">${icon("x")}<span>Clear filters</span></button>` : ""}
     </div>
-    <p class="muted pos-nota">${icon("info")} <span>${esc(L.nota)}</span></p>
+    <p class="muted pos-nota">${icon("info")} <span>${esc(tr(L.nota))}</span></p>
     ${corrNota}
     <div class="pos-kpis">
       ${kpi("Total contracts", fmtN(m.contratos))}
@@ -4138,7 +4146,7 @@ async function painelComprasDash(alvo, carga, ctx) {
     </section>`;
 
     ligarAbasNoPainel();
-    ligarListasMulti(alvo, estadoLista, (k, valores) => { filtro[k] = new Set(valores); return desenhar(); });
+    ligarListasMulti(alvo, estadoLista, (k, valores) => { filtro[k] = new Set(valores); origem[k] = "lista"; return desenhar(); });
     $("#cpLimpar", alvo)?.addEventListener("click", () => { FILTROS.forEach(([k]) => filtro[k].clear()); mesSel.clear(); busca = ""; estadoLista.aberta = null; desenhar(); });
     $("#cpLimparMes", alvo)?.addEventListener("click", () => { mesSel.clear(); desenhar(); });
     const campoBusca = $("#cpContrato", alvo);

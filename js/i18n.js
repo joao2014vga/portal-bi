@@ -300,6 +300,10 @@ const PT = {
   "Digisul data could not be loaded:": "Não foi possível carregar os dados do Digisul:", "Digisul data unavailable.": "Dados do Digisul indisponíveis.",
   "Loading from Digisul…": "Carregando do Digisul…", "none": "nenhum", "Bags to receive": "Sacas a receber", "To receive": "A receber",
   "Supplier / quality / screen": "Fornecedor / qualidade / peneira", "Search contract…": "Buscar contrato…", "Low grade": "Low grade",
+  "Purchases by contract issue date. The filters above apply to every view; click a month, a supplier, a quality, a broker or a quality bar to filter the other views; Ctrl+click to pick more than one.":
+    "Compras pela data de emissão do contrato. Os filtros acima valem para todas as visualizações; clique num mês, num fornecedor, numa qualidade, num corretor ou numa barra de qualidade para filtrar as outras; Ctrl+clique para escolher mais de um.",
+  "Domestic sales by contract issue date. The filters above apply to every view; click a month, a client, a quality, a broker or a quality bar to filter the other views; Ctrl+click to pick more than one.":
+    "Vendas internas pela data de emissão do contrato. Os filtros acima valem para todas as visualizações; clique num mês, num cliente, numa qualidade, num corretor ou numa barra de qualidade para filtrar as outras; Ctrl+clique para escolher mais de um.",
   "Purchases by contract issue date. Click a supplier, a quality, a broker or a quality bar to filter the page; Ctrl+click to pick more than one.":
     "Compras pela data de emissão do contrato. Clique num fornecedor, numa qualidade, num corretor ou numa barra de qualidade para filtrar a página; Ctrl+clique para escolher mais de um.",
   "Diffs by screen category (GTLB, MTGB, LG) are not available from Digisul yet: the query brascof_pesq_diferencial_peneira must be created there.":
