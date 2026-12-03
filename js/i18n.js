@@ -345,8 +345,8 @@ const PT = {
     "Envie o Position de novo (ou atualize pelo Digisul) para montar esta visão — ela precisa de todos os contratos de compra.",
   // Dashboard Commercial
   "selected": "selecionados", "Search…": "Buscar…", "Search": "Buscar",
-  "Click a client, a shipment month or a quality bar to filter the page; Ctrl+click to pick more than one.":
-    "Clique num cliente, num mês de embarque ou numa barra de qualidade para filtrar a página; Ctrl+clique para escolher mais de um.",
+  "The filters above apply to every view. Click a client, any line of To be shipped or a quality bar to filter the other views; Ctrl+click to pick more than one.":
+    "Os filtros acima valem para todas as visualizações. Clique num cliente, numa linha do To be shipped ou numa barra de qualidade para filtrar as outras; Ctrl+clique para escolher mais de um.",
   "Dashboard Commercial": "Dashboard Comercial", "Dashboard Sales": "Dashboard de Vendas", "Last contract:": "Último contrato:",
   "Sales Overview": "Visão geral das vendas", "By client": "Por cliente", "First contract:": "Primeiro contrato:",
   "Bags delivered": "Sacas entregues", "Per quality": "Por qualidade", "Quality · screen": "Qualidade · peneira", "Quality description": "Descrição da qualidade", "% of bags": "% das sacas",

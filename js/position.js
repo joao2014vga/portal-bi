@@ -2742,15 +2742,22 @@ async function painelComercial(alvo, carga, ctx) {
   ];
   // cada filtro é um conjunto de valores escolhidos (vazio = todos), como no Power BI
   const filtro = Object.fromEntries(FILTROS.map(([k]) => [k, new Set()]));
+  // de onde veio cada escolha: "lista" (as caixas de filtro no topo) vale para TODOS os visuais;
+  // "visual" (clique num cliente, numa linha do To be shipped ou numa barra) filtra os outros
+  // visuais e só destaca no próprio, para dar para clicar em mais de um (Ctrl+clique)
+  const origem = {};
   const hoje = mesIso(hojeIso());
   let de = `${hoje.slice(0, 4)}-01`, ate = hoje;
   const abertos = new Set();
   let listaAberta = null; // filtro com a lista de escolha aberta (continua aberta ao redesenhar)
   // exceto: um filtro ou uma lista deles (o visual não se filtra pela própria escolha, só destaca)
   const passa = (r, exceto) => FILTROS.every(([k, , val]) => (Array.isArray(exceto) ? exceto.includes(k) : k === exceto) || !filtro[k].size || filtro[k].has(val(r)));
+  // filtros que o visual dessas dimensões ignora: só os escolhidos clicando nele
+  const doVisual = (ks) => [].concat(ks).filter((k) => origem[k] === "visual");
   // clique escolhe só aquele valor (de novo: limpa); Ctrl+clique soma ou tira da seleção
   const selecionar = (k, v, varios) => {
     const s = filtro[k];
+    origem[k] = "visual";
     if (varios) { if (!s.delete(v)) s.add(v); }
     else if (s.size === 1 && s.has(v)) s.clear();
     else { s.clear(); s.add(v); }
@@ -2798,7 +2805,7 @@ async function painelComercial(alvo, carga, ctx) {
     // opções de cada lista: o que existe com os outros filtros (e o que já está escolhido)
     const opcoes = (k, val, ordem) => [...new Set([...dados.filter((r) => r._tipo && passa(r, k)).map(val).filter(Boolean), ...filtro[k]])].sort(ordem);
     // cada visual mostra tudo da própria dimensão (com a escolha em destaque) e filtra pelos outros
-    const semFiltro = (k) => dados.filter((r) => passa(r, k));
+    const semFiltro = (k) => dados.filter((r) => passa(r, doVisual(k)));
     // último contrato registrado: o da maior data de inclusão; a data mostrada é a maior emissão
     const ult = linhas.reduce((u, r) => (r.inclusao && (!u || r.inclusao > u.inclusao || (r.inclusao === u.inclusao && r.contrato > u.contrato)) ? r : u), null);
     const emissao = linhas.reduce((x, r) => (r.emissao && (!x || r.emissao > x) ? r.emissao : x), null);
@@ -2808,11 +2815,12 @@ async function painelComercial(alvo, carga, ctx) {
     const maxCli = porCliente[0]?.[1] ?? 0;
     // "Sacas a Entregar ≥ 1" vale por mês > grupo > qualidade > peneira (a especificação não muda a conta)
     const folha = (r) => [r._emb ?? "", r._tipo ?? "", r.padrao ?? "", r.peneira ?? ""].join("\u0001");
-    // a árvore mostra mês, grupo, qualidade e peneira inteiros (a escolha fica em destaque, o resto apagado)
-    const linhasEmb = dados.filter((r) => passa(r, ["eom", "tipo", "padrao", "peneira"]));
+    // a árvore respeita os filtros das listas; o que foi clicado nela fica em destaque (o resto apagado)
+    const linhasEmb = dados.filter((r) => passa(r, doVisual(["eom", "tipo", "padrao", "peneira"])));
     const saldoFolha = linhasEmb.reduce((mp, r) => mp.set(folha(r), (mp.get(folha(r)) ?? 0) + (r.saldo ?? 0)), new Map());
     const aEmbarcar = linhasEmb.filter((r) => saldoFolha.get(folha(r)) >= 1);
-    const mE = medidasComercial(aEmbarcar);
+    // total: só o que passa em todos os filtros (bate com os KPIs mesmo com algo clicado na árvore)
+    const mE = medidasComercial(aEmbarcar.filter((r) => passa(r)));
     const arvore = linhasArvore(aEmbarcar, 0, "");
 
     // "valores selecionados": especificação (Qualidade) dos contratos da peneira escolhida.
@@ -2876,7 +2884,7 @@ async function painelComercial(alvo, carga, ctx) {
       ${FILTROS.map(lista).join("")}
       ${algumFiltro ? `<button type="button" class="btn" id="comLimpar">${icon("x")}<span>Clear filters</span></button>` : ""}
     </div>
-    <p class="muted pos-nota">${icon("info")} <span>Click a client, any line of To be shipped or a quality bar to filter the page; Ctrl+click to pick more than one.</span></p>
+    <p class="muted pos-nota">${icon("info")} <span>${esc(tr("The filters above apply to every view. Click a client, any line of To be shipped or a quality bar to filter the other views; Ctrl+click to pick more than one."))}</span></p>
     <div class="pos-kpis pos-kpis-fix">
       <div class="pos-kpi pos-kpi-est"><span class="pos-kpi-t">Total contracts</span><span class="pos-kpi-v">${fmtN(m.contratos)}</span></div>
       <div class="pos-kpi pos-kpi-est"><span class="pos-kpi-t">Total bags</span><span class="pos-kpi-v">${fmtN(m.sacas)}</span></div>
@@ -2926,6 +2934,7 @@ async function painelComercial(alvo, carga, ctx) {
       const aplicar = (valores) => {
         const rolagem = $(".pos-multi-ops", caixa).scrollTop;
         filtro[k] = new Set(valores);
+        origem[k] = "lista";
         if (k === "peneira") folhasSel.clear(); // escolhida na lista: vale a peneira inteira
         desenhar().then(() => { const o = $(`[data-multi="${k}"] .pos-multi-ops`, alvo); if (o) o.scrollTop = rolagem; });
       };
@@ -2949,6 +2958,7 @@ async function painelComercial(alvo, carga, ctx) {
       else if (folhasSel.size === 1 && folhasSel.has(f)) folhasSel.clear();
       else { folhasSel.clear(); folhasSel.add(f); }
       filtro.peneira = new Set([...folhasSel].map((x) => x.split("\u0001")[3]));
+      origem.peneira = "visual";
       desenhar();
     }));
     $$(".pos-com-tog", alvo).forEach((b) => b.addEventListener("click", (e) => {
