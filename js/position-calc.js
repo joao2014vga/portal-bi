@@ -288,7 +288,10 @@ export const DETALHES = {
       ["padrao", "Padrão"], ["bebida", "Bebida"], ["peneira", "Peneira"], ["preco", "Média Final (R$)", "n"], ["a_pagar", "A Pagar (R$)", "n"],
       ["status_fix", "Status Fixação"], ["bolsa", "Bolsa"], ["mes_bolsa", "Mês Bolsa", "d"], ["diferencial", "Diferencial", "n"],
       ["a_fixar", "Qtd, a Fixar", "n"], ["fixador", "Fixador"], ["lotes", "Qtd. Lotes", "n"], ["lotes_fixados", "Lotes Fixado", "n"],
-      ["lotes_a_fixar", "Lotes a Fixar", "n"], ["certificador", "Certificador"], ["especie", "Espécie"], ["safra", "Safra"]],
+      ["lotes_a_fixar", "Lotes a Fixar", "n"], ["certificador", "Certificador"], ["especie", "Espécie"], ["safra", "Safra"],
+      // sacas do contrato e entregue: alerta de saldo acima do contrato (opcionais: a planilha antiga não tem)
+      ["sacas_ctr", "Sacas", "n"], ["entregue", "Entregue(Sc)", "n"]],
+    opcionais: ["sacas_ctr", "entregue"],
     aberto: (r) => r.a_entregar > 0 || r.a_fixar > 0 || r.a_pagar > 1,
   },
   expsales: {
@@ -308,7 +311,9 @@ export const DETALHES = {
       ["status_fix", "Status Fixação"], ["bolsa", "Bolsa"], ["fixar_mes", "Fixar Mês", "d"], ["a_fixar", "Qtd, a Fixar", "n"],
       ["fixador", "Fixador"], ["lotes", "Qtd. Lotes", "n"], ["lotes_fixados", "Lotes Fixado", "n"], ["lotes_a_fixar", "Lotes a Fixar", "n"],
       ["padrao", "Padrão"], ["peneira", "Peneira"],
-      ["prev_embarque", "Prev. Embarque", "d"], ["modalidade", "Modalidade CTR"], ["especie", "Espécie"], ["safra", "Safra"]],
+      ["prev_embarque", "Prev. Embarque", "d"], ["modalidade", "Modalidade CTR"], ["especie", "Espécie"], ["safra", "Safra"],
+      ["sacas_ctr", "Sacas", "n"], ["entregue", "Entregue", "n"]],
+    opcionais: ["sacas_ctr", "entregue"],
     aberto: (r) => r.a_entregar > 0 || r.a_fixar > 0 || r.a_receber > 1,
   },
   // histórico para os cards "crop over crop": vendas realizadas (com BL) e todas as compras
@@ -679,6 +684,33 @@ export function textoAlertaFixacao(detalhes, fmtN = (v, d = 0) => v.toLocaleStri
   if (a.vencido.c) partes.push(`${a.vencido.c} ${a.vencido.c === 1 ? "contract" : "contracts"} (${lotes(a.vencido.l)} lots) past the first notice day`);
   if (a.urgente.c) partes.push(`${a.urgente.c} ${a.urgente.c === 1 ? "contract" : "contracts"} (${lotes(a.urgente.l)} lots) due within ${ALERTA_DIAS} days`);
   return partes.length ? `Lots to fix: ${partes.join(" · ")}` : null;
+}
+
+// Saldo acima do contrato: contrato em aberto cujo entregue + a entregar passa das sacas
+// contratadas — já entregou tudo e ainda tem saldo, ou o saldo é maior que o contrato.
+// Ex.: BRC-0695/26, 2.621 sc contratadas e entregues, e um aumento de 5.243 sc no Digisul
+// deixou 5.242,67 a entregar. Folga de 1 saca para o arredondamento em BC.
+export function saldoAcimaDoContrato(detalhes) {
+  const lista = [];
+  for (const [tipo, k, parc] of [["c", "purchases", "fornecedor"], ["i", "intsales", "cliente"]]) {
+    for (const r of detalhes?.[k] ?? []) {
+      if (r.sacas_ctr == null || r.entregue == null || !(r.a_entregar > 1)) continue;
+      const excesso = r.entregue + r.a_entregar - r.sacas_ctr;
+      if (excesso <= 1) continue;
+      lista.push({ tipo, contrato: r.contrato, parceiro: r[parc] ?? null, padrao: r.padrao ?? null, especie: r.especie ?? null,
+        sacas: r.sacas_ctr, entregue: r.entregue, a_entregar: r.a_entregar, excesso: arred(excesso),
+        tudo_entregue: r.entregue >= r.sacas_ctr - 1 });
+    }
+  }
+  return lista.sort((a, b) => b.excesso - a.excesso);
+}
+
+// Texto da notificação (null quando nenhum contrato passa do contratado)
+export function textoSaldoAcimaDoContrato(detalhes, fmtN = (v) => v.toLocaleString("en-US", { maximumFractionDigits: 0 })) {
+  const l = saldoAcimaDoContrato(detalhes);
+  if (!l.length) return null;
+  const nomes = l.slice(0, 3).map((x) => x.contrato).join(", ") + (l.length > 3 ? ` +${l.length - 3}` : "");
+  return `Balance above the contract: ${l.length} ${l.length === 1 ? "contract" : "contracts"} with ${fmtN(Math.round(l.reduce((s, x) => s + x.excesso, 0)))} bags more than contracted (${nomes})`;
 }
 
 // =====================================================================

@@ -14,7 +14,7 @@
 import { esc, $, $$, icon, toast, modal, tempoRelativo, dataBR, dataHoraBR } from "./ui.js";
 import {
   ABAS, COLS_TERMM, norm, num, arred, montarPosition, extrairModelo, extrairFuturos, aplicarPtax,
-  prazoFixacao, alertasFixacao, textoAlertaFixacao, textoFixacaoPerdida, semContrapartida, textoSemContrapartida, textoForaDaMatriz, CAMPO_MES, ALERTA_DIAS, AVISO_DIAS, pegadaPosition, alteracoesPosition,
+  prazoFixacao, alertasFixacao, textoAlertaFixacao, saldoAcimaDoContrato, textoSaldoAcimaDoContrato, textoFixacaoPerdida, semContrapartida, textoSemContrapartida, textoForaDaMatriz, CAMPO_MES, ALERTA_DIAS, AVISO_DIAS, pegadaPosition, alteracoesPosition,
   calcularPosition, basesDaGrade, ABA_CAMBIO, encadearComposicao,
 } from "./position-calc.js";
 import { t as tr, LOCALE, IDIOMA } from "./i18n.js";
@@ -407,7 +407,7 @@ function ligarTopo(alvo, ctx) {
       }
       // contratos vencidos ou a vencer em 15 dias viram notificação para quem vê o Open Contracts
       await ctx.api.publicarPosition({ data_ref: lida.data_ref, resumo: lida.resumo, detalhes: lida.detalhes, nome_arquivo: file.name,
-        alerta: [textoFixacaoPerdida(lida.resumo.alteracoes, fmtN), textoSemContrapartida(lida.resumo.alteracoes, fmtN), textoForaDaMatriz(lida.resumo.fisica?.fora, fmtN), textoAlertaFixacao(lida.detalhes, fmtN)].filter(Boolean).join(" · ") || null });
+        alerta: [textoSaldoAcimaDoContrato(lida.detalhes, fmtN), textoFixacaoPerdida(lida.resumo.alteracoes, fmtN), textoSemContrapartida(lida.resumo.alteracoes, fmtN), textoForaDaMatriz(lida.resumo.fisica?.fora, fmtN), textoAlertaFixacao(lida.detalhes, fmtN)].filter(Boolean).join(" · ") || null });
       toast(`Position of ${fmtData(lida.data_ref)} published.`);
       lida.avisos.forEach((a) => toast(a, "erro"));
       // fórmulas e futuros desta planilha passam a valer para a atualização pelo Digisul
@@ -1461,6 +1461,24 @@ const MOTIVO_FORA = {
   padrao_fora: (x) => `standard ${x.padrao} has no column in the Arabica matrix${x.tipo === "c" ? " (only the exportable part is lost; breakage goes to the Low Grades Code)" : ""}`,
   parte_exp: (x) => `low grade standard ${x.padrao} with breakage under 100%: the exportable part has no column (only the breakage counts)`,
 };
+// Contratos em aberto com entregue + a entregar acima das sacas contratadas (ex.: aumento lançado
+// no Digisul depois de entregar tudo). Aparece no topo da Physical e da Open Contracts.
+function alertaSaldoAcima(lista) {
+  if (!lista?.length) return "";
+  const total = lista.reduce((s, x) => s + x.excesso, 0);
+  return `<div class="pos-alerta" role="alert" style="margin:4px 0 10px">${icon("alert")}
+    <div><strong>${esc(tr("Balance above the contract"))} · ${fmtN(lista.length)} ${esc(tr(lista.length === 1 ? "contract" : "contracts"))} · ${fmtN(Math.round(total))} ${esc(tr("bags"))}</strong> —
+      ${esc(tr("delivered + to deliver is more than the contracted bags. Check in Digisul whether an increase or a delivery was posted by mistake: the balance counts in the physical position."))}
+      <div class="tabela-wrap" style="margin-top:6px"><table class="tabela tabela-num">
+        <thead><tr><th>${esc(tr("Type"))}</th><th>${esc(tr("Contract"))}</th><th>${esc(tr("Counterparty"))}</th><th>${esc(tr("Quality"))}</th>
+          <th class="num">${esc(tr("Contracted"))}</th><th class="num">${esc(tr("Delivered"))}</th><th class="num">${esc(tr("To deliver"))}</th><th class="num">${esc(tr("Over the contract"))}</th><th></th></tr></thead>
+        <tbody>${lista.map((x) => `<tr><td>${esc(tr(ROT_TIPO_ALT[x.tipo]))}</td><td>${esc(x.contrato)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
+          ${celNum(x.sacas)}${celNum(x.entregue)}${celNum(x.a_entregar)}${celNum(x.excesso, { forte: true })}
+          <td>${x.tudo_entregue ? `<span class="tag tag-critico">${esc(tr("All delivered, balance left"))}</span>` : `<span class="tag">${esc(tr("Balance above the contract"))}</span>`}</td></tr>`).join("")}</tbody>
+      </table></div>
+    </div></div>`;
+}
+
 // só os da espécie na tela (Arábica ou Conilon); os da outra viram uma linha de aviso
 function alertaForaMatriz(todos, especie) {
   const esp = especie === "conilon" ? "C" : "A";
@@ -1495,10 +1513,13 @@ async function painelFisica(alvo, carga, ctx) {
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
   };
   const mesesMatriz = () => (estado.especie === "conilon" ? f.conilon?.meses : f.componentes?.meses ?? f.qualidades?.com.map((l) => l.mes)) ?? [];
+  // contratos com saldo acima do contratado (só a posição mais recente guarda os contratos)
+  const saldoAcima = ctx.historico ? [] : await ctx.api.positionDetalhe(["purchases", "intsales"]).then(saldoAcimaDoContrato).catch(() => []);
 
   const desenhar = () => {
     const b = f[grupo];
     alvo.innerHTML = `
+    ${alertaSaldoAcima(saldoAcima)}
     ${alertaForaMatriz(f.fora, estado.especie)}
     ${matrizPorPadrao(f, estado)}
     <div class="pos-filtros">${segmentos("segGrupo", grupos.map((k) => [k, NOME_GRUPO[k]]), grupo)}</div>
@@ -1744,6 +1765,7 @@ async function painelContratos(alvo, carga, ctx) {
   for (const r of detalhes.expsales ?? []) { r.diferencial = difExportacao(r); r.vlr_final = precoExportacao(r); }
   const temLotes = (detalhes.purchases ?? []).some((r) => "lotes_a_fixar" in r);
   const alertas = alertasFixacao(detalhes);
+  const saldoAcima = saldoAcimaDoContrato(detalhes);
   // estufado e pendente de saída do estoque: Prev. Carga anterior a hoje e ainda com saldo
   // (vem da sincronização com o Digisul; null = ainda não há)
   const hoje = hojeIso();
@@ -1817,6 +1839,7 @@ async function painelContratos(alvo, carga, ctx) {
     const porTipo = Object.keys(CAMPO_MES).map((k) => [k, (alertas.vencido.tipos[k] ?? 0) + (alertas.urgente.tipos[k] ?? 0)]).filter(([, n]) => n);
 
     alvo.innerHTML = `
+    ${alertaSaldoAcima(saldoAcima)}
     ${temLotes && totalAlerta ? `<div class="pos-alerta" role="alert">${icon("alert")}
       <div><strong>Fixation alert:</strong>
         ${alertas.vencido.c ? `${alertas.vencido.c} ${alertas.vencido.c === 1 ? "contract" : "contracts"} (${fmtLotes(alertas.vencido.l)} lots) past the first notice day` : ""}
