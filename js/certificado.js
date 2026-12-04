@@ -507,6 +507,7 @@ export async function renderCert(link, alvo, ctx) {
     $("#certImportar", alvo)?.addEventListener("click", () => abrirImportacao(cert, ctx, hist.linhas.filter((h) => h._origem === "planilha").length, hist.novos.length));
     $("#certExportar", alvo)?.addEventListener("click", (ev) => exportarExcel(ev.currentTarget, { cert, hist, meses, inicial, fimHistorico, vendaPorContrato }));
     $("#certExportarBrc", alvo)?.addEventListener("click", (ev) => exportarUsoBrc(ev.currentTarget, cert, listaCompras(t), usosDaCompra));
+    $("#certVinculosDia", alvo)?.addEventListener("click", () => abrirVinculosDoDia(cert, hist));
     $("#certImagem", alvo)?.addEventListener("click", (ev) => salvarImagem(ev.currentTarget, {
       cert, atualizado: base.atualizado_em, meses, inicial, fimHistorico, atual, saldoFinal, excluido: hist.excluido,
       comprado: soma(cc, "_sacas"), nCompras: cc.length, vendido: soma(vc, "_sacas"), nVendas: vc.length,
@@ -542,6 +543,7 @@ export async function renderCert(link, alvo, ctx) {
         <select id="certMes" aria-label="Shipment month"><option value="">All months</option>${mesesExp.map((m) =>
           `<option value="${m}" ${m === mes ? "selected" : ""}>${esc(fmtMes(m + "-01"))}</option>`).join("")}</select>
         ${lista.length ? `<button type="button" class="btn" id="certAbrirTodos" data-abrir="${todosAbertos ? "" : "1"}">${todosAbertos ? "Collapse all" : "Expand all"}</button>` : ""}
+        ${botaoVinculosDia}
       </div>
       <div class="pos-resumo">
         <span><strong>${fmtN(lista.length)}</strong> ${lista.length === 1 ? "contract" : "contracts"}</span>
@@ -571,6 +573,10 @@ export async function renderCert(link, alvo, ctx) {
         }).join("") : `<tr><td colspan="${colunas}" class="vazio-td">No exports match these filters.</td></tr>`}</tbody>
       </table></div>`;
   };
+
+  // Excel dos vínculos feitos pelo portal num dia, no formato da planilha de controle (para o e-mail)
+  const botaoVinculosDia = vinculos !== null && hist.novos.length
+    ? `<button type="button" class="btn" id="certVinculosDia" title="Excel of the links made in the portal on a date, one row per BRC purchase and one column per export">${icon("download")}<span>Links by date</span></button>` : "";
 
   // usos de uma compra BRC: os BRAS da planilha, os vinculados pelo portal e, se o "usado"
   // da planilha passa da soma dos BRAS dela, a diferença (usada antes do portal, sem BRAS)
@@ -617,6 +623,7 @@ export async function renderCert(link, alvo, ctx) {
             `<option value="${esc(p)}" ${p === produtorBrc ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>
         ${lista.length ? `<button type="button" class="btn" id="certAbrirTodos" data-abrir="${todosAbertos ? "" : "1"}">${todosAbertos ? "Collapse all" : "Expand all"}</button>
           <button type="button" class="btn" id="certExportarBrc" title="Download this list: one row per BRC purchase and one per export it went to">${icon("download")}<span>Export to Excel</span></button>` : ""}
+        ${botaoVinculosDia}
       </div>
       <div class="pos-resumo">
         <span><strong>${fmtN(lista.length)}</strong> ${lista.length === 1 ? "BRC purchase" : "BRC purchases"}</span>
@@ -1159,6 +1166,63 @@ async function exportarExcel(botao, { cert, hist, meses, inicial, fimHistorico, 
   } finally {
     botao.disabled = false;
   }
+}
+
+// Vínculos feitos pelo portal numa data (a do dia, no fuso do navegador), no formato da
+// planilha de controle para responder o e-mail: uma linha por compra BRC (contrato, ID do
+// certificado, fornecedor, fazenda) e uma coluna por exportação, com as sacas no cruzamento.
+// O "Link" de uma exportação regrava todos os vínculos dela, que passam a ter a data do dia.
+const diaLocal = (iso) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+function abrirVinculosDoDia(cert, hist) {
+  const porDia = new Map();
+  for (const h of hist.linhas) for (const v of h._novos) {
+    if (!v.created_at) continue;
+    const dia = diaLocal(v.created_at);
+    const x = porDia.get(dia) ?? porDia.set(dia, { n: 0, vendas: new Set(), sacas: 0 }).get(dia);
+    x.n++; x.vendas.add(v.venda); x.sacas += v.sacas;
+  }
+  const dias = [...porDia.keys()].sort().reverse();
+  const hoje = diaLocal(new Date().toISOString());
+  modal({
+    titulo: "Links by date",
+    botao: "Download Excel",
+    corpo: `<p class="muted">Links made in the portal on the date, in the control spreadsheet layout: one row per BRC purchase, one column per export, bags where they meet.</p>
+      <label class="campo"><span>Date</span><input type="date" name="dia" value="${esc(porDia.has(hoje) || !dias.length ? hoje : dias[0])}" required></label>
+      ${dias.length ? `<p class="muted pos-nota">Recent dates with links (click to choose)</p>
+        <div class="tabela-wrap pos-tabela cert-lista"><table class="tabela tabela-num">
+          <thead><tr><th>Date</th><th class="num">Exports</th><th class="num">Links</th><th class="num">Bags</th></tr></thead>
+          <tbody>${dias.slice(0, 10).map((d) => `<tr class="clicavel" data-dia="${d}"><td>${esc(fmtData(d))}</td><td class="num">${fmtN(porDia.get(d).vendas.size)}</td>
+            <td class="num">${fmtN(porDia.get(d).n)}</td><td class="num">${fmtN(porDia.get(d).sacas)}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="muted pos-nota">No links made in the portal yet.</p>`}`,
+    onOpen(form) {
+      $$("[data-dia]", form).forEach((tr) => tr.addEventListener("click", () => { form.dia.value = tr.dataset.dia; }));
+    },
+    async onSubmit(form) {
+      if (!form.dia.value) throw new Error("Choose a date.");
+      await exportarVinculosDoDia(cert, hist, form.dia.value);
+    },
+  });
+}
+async function exportarVinculosDoDia(cert, hist, dia) {
+  const linhas = hist.linhas.map((h) => ({ h, vs: h._novos.filter((v) => v.created_at && diaLocal(v.created_at) === dia) }))
+    .filter((x) => x.vs.length)
+    .sort((a, b) => a.h.compra.localeCompare(b.h.compra, "en", { numeric: true }));
+  if (!linhas.length) throw new Error(`No links made in the portal on ${fmtData(dia)}.`);
+  const vendas = [...new Set(linhas.flatMap((x) => x.vs.map((v) => v.venda)))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  const XLSX = await carregarXlsx();
+  const n = (v) => Math.round((Number(v) || 0) * 100) / 100;
+  const cab = ["CONTRATO", `ID ${cert.nome}`, "FORNECEDOR", "Fazenda", ...vendas];
+  const corpo = linhas.map(({ h, vs }) => [h.compra, h.id_cert ?? "", h.fornecedor ?? "", h.fazenda ?? "",
+    ...vendas.map((venda) => { const s = vs.filter((v) => v.venda === venda).reduce((t, v) => t + v.sacas, 0); return s ? n(s) : null; })]);
+  const ws = XLSX.utils.aoa_to_sheet([cab, ...corpo]);
+  ws["!cols"] = [{ wch: 18 }, { wch: 22 }, { wch: 36 }, { wch: 20 }, ...vendas.map(() => ({ wch: 16 }))];
+  for (const [ref, c] of Object.entries(ws)) if (ref[0] !== "!" && c.t === "n") c.z = "#,##0";
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, dia.split("-").reverse().join("-"));
+  XLSX.writeFile(wb, `${cert.codigo} links ${dia.split("-").reverse().join("-")}.xlsx`);
 }
 
 // Excel da aba By BRC purchase (com a busca e o filtro da tela): uma linha por compra
