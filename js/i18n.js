@@ -445,7 +445,7 @@ const PT = {
   "Contracts unavailable": "Contratos indisponíveis", "Export sales": "Vendas de exportação",
   "Purchases ({n})": "Compras ({n})", "Export sales ({n})": "Vendas de exportação ({n})", "Domestic sales ({n})": "Vendas internas ({n})",
   "Inventory ({n})": "Estoque ({n})", "Search contract, supplier…": "Buscar contrato, fornecedor…",
-  "All species": "Todas as espécies", "All qualities": "Todas as qualidades", "All months": "Todos os meses", "Species": "Espécie",
+  "All species": "Todas as espécies", "All qualities": "Todas as qualidades", "All screens": "Todas as peneiras", "All months": "Todos os meses", "Species": "Espécie",
   "Quality": "Qualidade", "Exchange month": "Mês da bolsa", "Fixation": "Fixação",
   "All contracts": "Todos os contratos", "With lots to fix": "Com lotes a fixar", "Overdue or due within {n} days": "Vencidos ou a vencer em até {n} dias",
   "Due within {n} days": "Vencem em até {n} dias", "Fully fixed": "Totalmente fixados", "To fix": "A fixar", "{n} lots": "{n} lotes",

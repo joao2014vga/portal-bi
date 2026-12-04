@@ -3193,6 +3193,7 @@ async function painelComercial(alvo, carga, ctx) {
   let ctrOrdem = "mes";                  // "mes" (mês > cliente) ou "cliente" (cliente > mês)
   let ctrBusca = "";                     // texto da busca (cliente, contrato, qualidade)
   let ctrDe = "", ctrAte = "";           // meses de embarque (vazio = sem limite)
+  let ctrPadrao = "", ctrPeneira = "";   // qualidade (BC…) e peneira (vazio = todas)
   const ctrTrocados = new Set();         // nós abertos/fechados à mão (padrão: tudo fechado; com busca, aberto)
   const unidadeCurta = (u) => (!u ? "" : /ton/i.test(u) ? "$/t" : /cts|lb/i.test(u) ? "c/lb" : u);
   // preço médio ponderado pelas sacas, só dos contratos com preço final; Arábica e Conilon
@@ -3268,8 +3269,15 @@ async function painelComercial(alvo, carga, ctx) {
     limparGraficos();
     if (hacofco === undefined) hacofco = (await ctx.api.hacofcoMarcados?.().catch(() => null)) ?? null;
     const q = norm(ctrBusca);
+    // padrões (BC…) de todos os contratos; peneiras só as do padrão escolhido
+    const padroes = [...new Set(dados.map((r) => r.padrao).filter(Boolean))].sort(ordemPadrao);
+    const peneiras = [...new Set(dados.filter((r) => !ctrPadrao || r.padrao === ctrPadrao).map((r) => r.peneira).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (ctrPadrao && !padroes.includes(ctrPadrao)) ctrPadrao = "";
+    if (ctrPeneira && !peneiras.includes(ctrPeneira)) ctrPeneira = "";
     const base = dados.filter((r) => (ctrMostrar === "todos" || (r.saldo ?? 0) >= 1) && (!ctrSoHac || marcado(r))
       && (!ctrDe || (r._emb && r._emb >= ctrDe)) && (!ctrAte || (r._emb && r._emb <= ctrAte))
+      && (!ctrPadrao || r.padrao === ctrPadrao) && (!ctrPeneira || r.peneira === ctrPeneira)
       && (!q || norm(`${r._cliente} ${r.contrato} ${r.referencia ?? ""} ${r.padrao ?? ""} ${r.peneira ?? ""} ${r.qualidade ?? ""}`).includes(q)));
     const mesesEmb = [...new Set(dados.map((r) => r._emb).filter(Boolean))].sort();
     // os dois níveis: cliente > mês ou mês > cliente (clientes do maior para o menor em sacas; meses em ordem)
@@ -3314,6 +3322,7 @@ async function painelComercial(alvo, carga, ctx) {
     });
     const mT = medidasComercial(base);
     const opMes = (sel, vazio) => `<option value="">${esc(vazio)}</option>${mesesEmb.map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${esc(rotMesLongo(m))}</option>`).join("")}`;
+    const opLista = (vals, sel, vazio) => `<option value="">${esc(vazio)}</option>${vals.map((v) => `<option value="${esc(v)}" ${v === sel ? "selected" : ""}>${esc(v)}</option>`).join("")}`;
 
     const nHac = dados.filter(marcado).length;
     const rolagem = $(".pos-ctr", alvo)?.closest(".tabela-wrap")?.scrollTop ?? 0; // marcar não perde o lugar na tabela
@@ -3327,6 +3336,8 @@ async function painelComercial(alvo, carga, ctx) {
       ${segmentos("ctrMostrar", [["abertos", "Open contracts"], ["todos", "All contracts"]], ctrMostrar)}
       <label class="pos-mes"><span>Shipment from</span><select id="ctrDe">${opMes(ctrDe, tr("Any"))}</select></label>
       <label class="pos-mes"><span>to</span><select id="ctrAte">${opMes(ctrAte, tr("Any"))}</select></label>
+      <label class="pos-mes"><span>Quality</span><select id="ctrPadrao">${opLista(padroes, ctrPadrao, tr("All qualities"))}</select></label>
+      <label class="pos-mes"><span>Screen</span><select id="ctrPeneira">${opLista(peneiras, ctrPeneira, tr("All screens"))}</select></label>
       <label class="busca sm">${icon("search")}<input type="search" id="ctrBusca" placeholder="${esc(tr("Search client, contract, reference or quality…"))}" value="${esc(ctrBusca)}"></label>
       <button type="button" class="link" id="ctrAbrir">Expand all</button><button type="button" class="link" id="ctrFechar">Collapse all</button>
     </div>
@@ -3367,6 +3378,8 @@ async function painelComercial(alvo, carga, ctx) {
     ligarSegmentos(alvo, "ctrOrdem", (v) => { ctrOrdem = v; ctrTrocados.clear(); desenhar(); });
     $("#ctrDe", alvo).addEventListener("change", (e) => { ctrDe = e.target.value; desenhar(); });
     $("#ctrAte", alvo).addEventListener("change", (e) => { ctrAte = e.target.value; desenhar(); });
+    $("#ctrPadrao", alvo).addEventListener("change", (e) => { ctrPadrao = e.target.value; desenhar(); });
+    $("#ctrPeneira", alvo).addEventListener("change", (e) => { ctrPeneira = e.target.value; desenhar(); });
     let espera;
     $("#ctrBusca", alvo).addEventListener("input", (e) => {
       clearTimeout(espera);
