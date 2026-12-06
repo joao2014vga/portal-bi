@@ -851,12 +851,13 @@ async function painelOverview(alvo, carga, ctx) {
           : `<p class="muted">The history builds up with each daily upload — this chart appears from the second Position onwards.</p>`}
       </section>
     </div>
-    ${cardAlteracoes(carga.resumo, FILTRO_GRUPO_ALT[grupo], NOME_GRUPO[grupo])}
+    ${ctx.ve ? cardAlteracoes(carga.resumo, FILTRO_GRUPO_ALT[grupo], { arabica: "Arábica", robusta: "Robusta", exportable: "Exportável", lowgrade: "Low Grade" }[grupo] ?? NOME_GRUPO[grupo]) : ""}
     ${confere ? cardComparacao(grupo, cmp, modeloInfo, ctx) : ""}`;
 
     $$("[data-grupo]", alvo).forEach((el) => el.addEventListener("click", () => { grupo = el.dataset.grupo; desenhar(); }));
     $("#posOficial", alvo)?.addEventListener("click", () => trocarFonteOficial(ctx));
     ligarAlteracoes(alvo, desenhar);
+    ligarMinimizar(alvo, desenhar);
     // detalhamento das compras e vendas: abre/fecha por grupo ou tudo de uma vez
     $$("[data-abrir]", alvo).forEach((el) => el.addEventListener("click", () => {
       const g = el.dataset.abrir;
@@ -886,6 +887,42 @@ const ROT_TIPO_ALT = { c: "Purchase", v: "Export sale", i: "Domestic sale", e: "
 const CHAVE_ALT = "bi-alteracoes-aberto";
 let alteracoesAbertas = (() => { try { return localStorage.getItem(CHAVE_ALT) === "1"; } catch { return false; } })();
 
+// Blocos de conferência (alertas, posição física por mês, o que mudou): só admin e quem publica
+// a Position os vê, em português, e cada um pode ser minimizado (fica guardado no navegador).
+const ROT_TIPO_PT = { c: "Compra", v: "Venda exportação", i: "Venda interna", e: "Estoque" };
+const MOTIVO_PT = {
+  "New purchase": "Compra nova", "New sale": "Venda nova", "Delivered / closed": "Entregue / encerrado", "Delivery": "Entrega",
+  "Shipped / closed": "Embarcado / encerrado", "Shipment": "Embarque", "Increase": "Aumento",
+  "New lot": "Lote novo", "Lot out": "Lote saiu", "Lot reduced": "Lote reduzido", "Lot increased": "Lote aumentado",
+  "Fixation": "Fixação", "More to fix": "Mais a fixar",
+};
+const CHAVE_MIN = "bi-pos-minimizados";
+const minimizados = new Set((() => { try { return JSON.parse(localStorage.getItem(CHAVE_MIN) ?? "[]"); } catch { return []; } })());
+function botaoMinimizar(id) {
+  const min = minimizados.has(id);
+  return `<button type="button" class="btn" data-minimizar="${id}" aria-expanded="${!min}" style="height:30px;padding:0 10px;font-size:12.5px"
+    data-sem-traducao>${min ? "▸ Mostrar" : "▾ Minimizar"}</button>`;
+}
+function ligarMinimizar(alvo, redesenhar) {
+  $$("[data-minimizar]", alvo).forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.minimizar;
+    if (minimizados.has(id)) minimizados.delete(id); else minimizados.add(id);
+    try { localStorage.setItem(CHAVE_MIN, JSON.stringify([...minimizados])); } catch { /* sem armazenamento */ }
+    redesenhar();
+  }));
+}
+// alertas de conferência num bloco só; minimizado vira uma linha com a contagem
+function blocoAlertas(id, alertas) {
+  const lista = alertas.filter(Boolean);
+  if (!lista.length) return "";
+  const min = minimizados.has(id);
+  return `<div class="pos-adm" data-sem-traducao style="margin:4px 0 10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:${min ? 0 : 6}px">
+      <span class="muted">${icon("alert")} Alertas de conferência${min ? ` · ${lista.length} ${lista.length === 1 ? "alerta minimizado" : "alertas minimizados"}` : ""}</span>
+      ${botaoMinimizar(id)}</div>
+    ${min ? "" : lista.join("")}</div>`;
+}
+
 // modo: "dia" = contra a última versão de um dia anterior; "ultima" = contra a atualização anterior
 let modoAlteracoes = "dia";
 
@@ -893,13 +930,14 @@ function cardAlteracoes(resumo, filtro, rotulo) {
   const porModo = { dia: resumo?.alteracoes, ultima: resumo?.alteracoes_ultima };
   const modo = porModo[modoAlteracoes] ? modoAlteracoes : porModo.dia ? "dia" : "ultima";
   const alt = porModo[modo];
+  const min = minimizados.has("alt");
   if (!alt) {
-    return `<section class="pos-card"><div class="pos-card-h"><h2>What changed since the previous position</h2>
-      <p class="muted">The comparison appears from the next position onwards (each version keeps a snapshot of the contracts).</p></div></section>`;
+    return `<section class="pos-card pos-adm" data-sem-traducao><div class="pos-card-h"><h2>O que mudou desde a posição anterior</h2>
+      <p class="muted">A comparação aparece a partir da próxima posição (cada versão guarda uma foto dos contratos).</p></div></section>`;
   }
-  const titulo = modo === "dia" ? `What changed since ${fmtData(alt.desde)}` : `What changed since the last update (${dataHoraBR(alt.desde)})`;
-  const alternar = porModo.dia && porModo.ultima
-    ? segmentos("segModoAlt", [["dia", "Since the previous day"], ["ultima", "Since the last update"]], modo) : "";
+  const titulo = modo === "dia" ? `O que mudou desde ${fmtData(alt.desde)}` : `O que mudou desde a última atualização (${dataHoraBR(alt.desde)})`;
+  const alternar = porModo.dia && porModo.ultima && !min
+    ? segmentos("segModoAlt", [["dia", "Desde o dia anterior"], ["ultima", "Desde a última atualização"]], modo) : "";
   const passa = (x) => (filtro.especie ? x.especie === filtro.especie : x.grupo === filtro.grupo);
   const itens = alt.itens.filter(passa);
   const movs = itens.filter((x) => !x.fixacao), fixs = itens.filter((x) => x.fixacao);
@@ -908,6 +946,16 @@ function cardAlteracoes(resumo, filtro, rotulo) {
   const soma = (l) => l.reduce((s, x) => s + x.efeito, 0);
   const total = soma(movs);
   const porTipo = ["c", "v", "i", "e"].map((t) => [t, movs.filter((x) => x.tipo === t)]).filter(([, l]) => l.length);
+  // fixação perdida: sacas a fixar que subiram sem contrato novo (divisão no Digisul que não levou a fixação)
+  const perdas = (alt.fixacao_perdida ?? []).filter(passa);
+  // estoque e compras sem contrapartida: lote que sumiu sem venda baixar, compra que baixou sem lote
+  const semG = semContrapartida(alt).filter(passa);
+  const cabecalho = `<div class="pos-card-h pos-card-h-linha"><div><h2>${esc(titulo)} · ${esc(rotulo)}</h2>
+      ${min ? `<p class="muted">Minimizado · efeito físico <strong>${fmtSinal(Math.round(total))}</strong> sacas${perdas.length || semG.length ? ` · <strong>${perdas.length + semG.length} ${perdas.length + semG.length === 1 ? "alerta" : "alertas"}</strong>` : ""}</p>`
+        : `<p class="muted">${modo === "dia" ? "Contratos e lotes que mudaram em relação à última posição do dia anterior, e o efeito na posição física (sacas)."
+        : "Contratos e lotes que mudaram em relação à atualização anterior, e o efeito na posição física (sacas)."}</p>`}</div>
+      <div class="pos-acoes">${alternar}${min ? "" : `<button type="button" class="btn" id="altAbrir">${alteracoesAbertas ? "Esconder detalhes" : "Ver detalhes"}</button>`}${botaoMinimizar("alt")}</div></div>`;
+  if (min) return `<section class="pos-card pos-adm" data-sem-traducao>${cabecalho}</section>`;
   // estoque resumido por qualidade: lotes que entraram, saíram e mudaram
   const porPadrao = new Map();
   for (const x of lotes) {
@@ -916,73 +964,66 @@ function cardAlteracoes(resumo, filtro, rotulo) {
   }
   const listaLotes = (l) => l.map((x) => `${x.chave} (${fmtN(x.efeito)})`).join(", ");
   const celLotes = (l) => (l.length ? `<td class="num" title="${esc(listaLotes(l))}">${fmtN(soma(l))} <span class="muted">· ${l.length}</span></td>` : `<td class="num"><span class="zero">–</span></td>`);
-  // fixação perdida: sacas a fixar que subiram sem contrato novo (divisão no Digisul que não levou a fixação)
-  const perdas = (alt.fixacao_perdida ?? []).filter(passa);
   const chavesPerdidas = new Set(perdas.flatMap((p) => p.contratos.map((c) => c.chave)));
-  const tagPerdida = (k) => (chavesPerdidas.has(k) ? ` <span class="tag tag-critico">Fixation lost</span>` : "");
+  const tagPerdida = (k) => (chavesPerdidas.has(k) ? ` <span class="tag tag-critico">Fixação perdida</span>` : "");
   const alertaPerdida = perdas.length ? `<div class="pos-alerta" role="alert" style="margin:4px 0 10px">${icon("alert")}
-      <div><strong>Fixation lost · ${fmtN(Math.round(perdas.reduce((s, p) => s + p.perdida, 0)))} bags</strong> — bags to fix went up without a new trade.
-        Usually a contract split in Digisul that did not carry the fixation. Check before trusting the outright.
-        ${perdas.map((p) => `<div style="margin-top:6px"><strong>${esc(p.familia)}</strong> · ${ROT_TIPO_ALT[p.tipo]} · ${esc(p.parceiro ?? "—")} · ${esc(p.padrao ?? "—")}
-          — to fix was <strong>${fmtN(p.antes)}</strong>, now <strong>${fmtN(p.agora)}</strong>${p.sacas_agora > p.sacas_antes ? ` (contract bags ${fmtN(p.sacas_antes)} → ${fmtN(p.sacas_agora)})` : ""}
+      <div><strong>Fixação perdida · ${fmtN(Math.round(perdas.reduce((s, p) => s + p.perdida, 0)))} sacas</strong> — as sacas a fixar subiram sem uma operação nova.
+        Normalmente é um contrato dividido no Digisul que não levou a fixação. Confira antes de confiar no outright.
+        ${perdas.map((p) => `<div style="margin-top:6px"><strong>${esc(p.familia)}</strong> · ${ROT_TIPO_PT[p.tipo]} · ${esc(p.parceiro ?? "—")} · ${esc(p.padrao ?? "—")}
+          — a fixar era <strong>${fmtN(p.antes)}</strong>, agora <strong>${fmtN(p.agora)}</strong>${p.sacas_agora > p.sacas_antes ? ` (sacas do contrato ${fmtN(p.sacas_antes)} → ${fmtN(p.sacas_agora)})` : ""}
           ${p.contratos.length ? `<span style="opacity:.85">(${p.contratos.map((c) => `${esc(c.chave)}: ${fmtN(c.antes ?? 0)} → ${fmtN(c.agora ?? 0)}`).join(" · ")})</span>` : ""}</div>`).join("")}
       </div></div>` : "";
-  // estoque e compras sem contrapartida: lote que sumiu sem venda baixar, compra que baixou sem lote
-  const semG = semContrapartida(alt).filter(passa);
   const NOME_SEC = Object.fromEntries(SECOES_ALT);
-  const ROT_SEM = { e: "Lot", c: "Purchase", v: "Export sale", i: "Domestic sale" };
+  const notaPt = (s) => String(s ?? "").replace(/^to deliver /, "a entregar ").replace(/, lots in /, ", lotes que entraram ");
   const alertaSem = semG.length ? `<div class="pos-alerta pos-sem" role="alert" style="margin:4px 0 10px">${icon("alert")}
       <div>${semG.map((g) => {
         const fora = g.sem_contrapartida > 0;
-        const conta = `lots out <strong>${fmtN(Math.round(g.lotes_saiu))}</strong> + purchases closed without a lot <strong>${fmtN(Math.round(g.compras_sem_lote))}</strong>,
-          against sales shipped <strong>${fmtN(Math.round(g.vendas))}</strong> + new lots / blends <strong>${fmtN(Math.round(g.lotes_novos))}</strong>`;
-        return `<div style="margin-bottom:6px"><strong>${fora ? "Coffee out without a destination" : "Shipped without a source"} · ${fmtN(Math.round(Math.abs(g.sem_contrapartida)))} bags</strong>
-          <span class="muted">(${esc(NOME_SEC[g.grupo] ?? "Other")})</span> — ${fora
-            ? "coffee left inventory or purchases and no sale went down to match"
-            : "sales went down (or lots appeared) and no lot or purchase went out to match"}: ${conta}.
-          ${fora ? "Check in Digisul where it went: shipment not posted in the sale, transfer, blend, or a purchase closed without the lot entry." : "Check in Digisul which lot or purchase supplied it."}
+        const conta = `lotes que saíram <strong>${fmtN(Math.round(g.lotes_saiu))}</strong> + compras encerradas sem lote <strong>${fmtN(Math.round(g.compras_sem_lote))}</strong>,
+          contra vendas embarcadas <strong>${fmtN(Math.round(g.vendas))}</strong> + lotes novos / ligas <strong>${fmtN(Math.round(g.lotes_novos))}</strong>`;
+        return `<div style="margin-bottom:6px"><strong>${fora ? "Café saiu sem destino" : "Embarcado sem origem"} · ${fmtN(Math.round(Math.abs(g.sem_contrapartida)))} sacas</strong>
+          <span class="muted">(${esc(NOME_SEC[g.grupo] ?? "Outras")})</span> — ${fora
+            ? "café saiu do estoque ou das compras e nenhuma venda baixou para casar"
+            : "vendas baixaram (ou apareceram lotes) e nenhum lote ou compra saiu para casar"}: ${conta}.
+          ${fora ? "Confira no Digisul para onde foi: embarque não lançado na venda, transferência, liga ou compra encerrada sem a entrada do lote." : "Confira no Digisul qual lote ou compra abasteceu."}
           ${g.itens.length ? `<div class="tabela-wrap" style="margin-top:6px"><table class="tabela tabela-num">
-            <thead><tr><th>Type</th><th>Lot / contract</th><th>${fora ? "Purchase / supplier" : "Counterparty"}</th><th>Quality</th><th>Change</th><th class="num">Bags</th></tr></thead>
-            <tbody>${g.itens.map((x) => `<tr><td>${ROT_SEM[x.tipo]}</td><td>${esc(x.chave)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
-              <td class="muted">${esc(x.nota ?? "")}</td>${celNum(x.sacas, { forte: true })}</tr>`).join("")}</tbody>
+            <thead><tr><th>Tipo</th><th>Lote / contrato</th><th>${fora ? "Compra / fornecedor" : "Contraparte"}</th><th>Qualidade</th><th>Mudança</th><th class="num">Sacas</th></tr></thead>
+            <tbody>${g.itens.map((x) => `<tr><td>${ROT_TIPO_PT[x.tipo]}</td><td>${esc(x.chave)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
+              <td class="muted">${esc(notaPt(x.nota))}</td>${celNum(x.sacas, { forte: true })}</tr>`).join("")}</tbody>
           </table></div>${Math.abs(g.itens.reduce((s, x) => s + x.sacas, 0) - Math.abs(g.sem_contrapartida)) >= 1
-            ? `<p class="muted" style="margin:4px 0 0">Items without a match of the same size; the ${fmtN(Math.round(Math.abs(g.sem_contrapartida)))} bags are among them.</p>` : ""}` : ""}</div>`;
+            ? `<p class="muted" style="margin:4px 0 0">Itens sem um par do mesmo tamanho; as ${fmtN(Math.round(Math.abs(g.sem_contrapartida)))} sacas estão entre eles.</p>` : ""}` : ""}</div>`;
       }).join("")}
       </div></div>` : "";
-  return `<section class="pos-card">
-    <div class="pos-card-h pos-card-h-linha"><div><h2>${esc(titulo)} · ${esc(rotulo)}</h2>
-      <p class="muted">${modo === "dia" ? "Contracts and lots that changed against the last position of the previous day, and the effect on the physical position (bags)."
-        : "Contracts and lots that changed against the previous update, and the effect on the physical position (bags)."}</p></div>
-      <div class="pos-acoes">${alternar}<button type="button" class="btn" id="altAbrir">${alteracoesAbertas ? "Hide details" : "Show details"}</button></div></div>
+  return `<section class="pos-card pos-adm" data-sem-traducao>
+    ${cabecalho}
     <div class="pos-alt-resumo">
-      <span class="pos-alt-total">Physical effect <strong>${fmtSinal(Math.round(total))}</strong> bags</span>
-      ${porTipo.map(([t, l]) => `<span>${ROT_TIPO_ALT[t]}: <strong>${fmtSinal(Math.round(soma(l)))}</strong> <span class="muted">(${l.length})</span></span>`).join("")}
-      ${fixs.length ? `<span>Fixations: <strong>${fmtN(fixs.reduce((s, x) => s + (x.antes - x.agora), 0))}</strong> bags <span class="muted">(${fixs.length})</span></span>` : ""}
-      ${!movs.length && !fixs.length ? `<span class="muted">No changes.</span>` : ""}
+      <span class="pos-alt-total">Efeito físico <strong>${fmtSinal(Math.round(total))}</strong> sacas</span>
+      ${porTipo.map(([t, l]) => `<span>${ROT_TIPO_PT[t]}: <strong>${fmtSinal(Math.round(soma(l)))}</strong> <span class="muted">(${l.length})</span></span>`).join("")}
+      ${fixs.length ? `<span>Fixações: <strong>${fmtN(fixs.reduce((s, x) => s + (x.antes - x.agora), 0))}</strong> sacas <span class="muted">(${fixs.length})</span></span>` : ""}
+      ${!movs.length && !fixs.length ? `<span class="muted">Sem mudanças.</span>` : ""}
     </div>
     ${alertaPerdida}
     ${alertaSem}
     ${resumoAlteracoes(itens)}
     ${alteracoesAbertas && contratos.length ? `<div class="tabela-wrap pos-tabela"><table class="tabela tabela-num">
-      <thead><tr><th>Type</th><th>Contract</th><th>Counterparty</th><th>Quality</th><th class="num">Before</th><th class="num">Now</th><th class="num">Physical effect</th><th>What happened</th></tr></thead>
-      <tbody>${contratos.map((x) => `<tr><td>${ROT_TIPO_ALT[x.tipo]}</td><td>${esc(x.chave)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
-        ${celNum(x.antes)}${celNum(x.agora)}${celNum(x.efeito, { forte: true })}<td>${esc(x.motivo)}${tagPerdida(x.chave)}</td></tr>`).join("")}</tbody>
+      <thead><tr><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Qualidade</th><th class="num">Antes</th><th class="num">Agora</th><th class="num">Efeito físico</th><th>O que aconteceu</th></tr></thead>
+      <tbody>${contratos.map((x) => `<tr><td>${ROT_TIPO_PT[x.tipo]}</td><td>${esc(x.chave)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
+        ${celNum(x.antes)}${celNum(x.agora)}${celNum(x.efeito, { forte: true })}<td>${esc(MOTIVO_PT[x.motivo] ?? x.motivo)}${tagPerdida(x.chave)}</td></tr>`).join("")}</tbody>
     </table></div>` : ""}
     ${alteracoesAbertas && porPadrao.size ? `<div class="tabela-wrap pos-tabela"><table class="tabela tabela-num">
-      <thead><tr><th>Inventory by quality</th><th class="num">Lots in</th><th class="num">Lots out</th><th class="num">Lots changed</th><th class="num">Net</th></tr></thead>
+      <thead><tr><th>Estoque por qualidade</th><th class="num">Lotes que entraram</th><th class="num">Lotes que saíram</th><th class="num">Lotes alterados</th><th class="num">Líquido</th></tr></thead>
       <tbody>${[...porPadrao].sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true })).map(([p, g]) => `<tr><td>${esc(p)}</td>
         ${celLotes(g.entrou)}${celLotes(g.saiu)}${celLotes(g.mudou)}${celNum(soma([...g.entrou, ...g.saiu, ...g.mudou]), { forte: true })}</tr>`).join("")}</tbody>
-    </table></div><p class="muted pos-nota">Hover a number to see the lots. Lot changes are usually reprocessing, blends, deliveries and shipments.</p>` : ""}
+    </table></div><p class="muted pos-nota">Passe o mouse sobre um número para ver os lotes. Mudanças de lote costumam ser rebeneficiamento, ligas, entregas e embarques.</p>` : ""}
     ${alteracoesAbertas && fixs.length ? `<div class="tabela-wrap pos-tabela"><table class="tabela tabela-num">
-      <thead><tr><th>Fixation</th><th>Contract</th><th>Counterparty</th><th>Quality</th><th class="num">To fix before</th><th class="num">To fix now</th><th class="num">Fixed</th></tr></thead>
-      <tbody>${fixs.map((x) => `<tr><td>${ROT_TIPO_ALT[x.tipo]}</td><td>${esc(x.chave)}${tagPerdida(x.chave)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
+      <thead><tr><th>Fixação</th><th>Contrato</th><th>Contraparte</th><th>Qualidade</th><th class="num">A fixar antes</th><th class="num">A fixar agora</th><th class="num">Fixado</th></tr></thead>
+      <tbody>${fixs.map((x) => `<tr><td>${ROT_TIPO_PT[x.tipo]}</td><td>${esc(x.chave)}${tagPerdida(x.chave)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
         ${celNum(x.antes)}${celNum(x.agora)}${celNum(x.antes - x.agora, { forte: true })}</tr>`).join("")}</tbody>
     </table></div>` : ""}
   </section>`;
 }
 // Resumo escrito, por grupo (Exportável / Low Grade / Conilon): contrato novo, entrega
 // (casada com os lotes que ela gerou no estoque), embarque, movimentação de lotes e fixações.
-const SECOES_ALT = [["EXP", "Exportable"], ["LOW GRADE", "Low Grade"], ["CONILON", "Conilon"], [null, "Other qualities"]];
+const SECOES_ALT = [["EXP", "Exportável"], ["LOW GRADE", "Low Grade"], ["CONILON", "Conilon"], [null, "Outras qualidades"]];
 const PALAVRAS_FORA = /^(LTDA|S\.?A\.?|ME|EIRELI|EPP|DE|DA|DO|DAS|DOS|E|EM)$/i;
 // nome curto do parceiro: o que vem antes do " - " ou as três primeiras palavras
 function nomeCurto(s) {
@@ -1012,34 +1053,34 @@ function resumoAlteracoes(itens) {
         const daEntrega = lotes.filter((l) => l.parceiro === x.chave && l.efeito > 0);
         daEntrega.forEach((l) => usados.add(l));
         const est = soma(daEntrega);
-        linhas.push([`${quem(x)} — <span>delivery of ${fmtN(q)} sc</span>${daEntrega.length ? `, <span>${daEntrega.length} new lots in inventory</span>` : ""}`,
-          daEntrega.length ? `<span class="muted">Purchases ${fmtN(x.efeito)} · Inventory ${fmtSinal(Math.round(est))}</span> ${ef(x.efeito + est)}` : `<span class="muted">Purchases</span> ${ef(x.efeito)}`]);
+        linhas.push([`${quem(x)} — <span>entrega de ${fmtN(q)} sc</span>${daEntrega.length ? `, <span>${daEntrega.length} lotes novos no estoque</span>` : ""}`,
+          daEntrega.length ? `<span class="muted">Compras ${fmtN(x.efeito)} · Estoque ${fmtSinal(Math.round(est))}</span> ${ef(x.efeito + est)}` : `<span class="muted">Compras</span> ${ef(x.efeito)}`]);
         continue;
       }
       const txt = {
-        "c|New purchase": "new purchase contract", "c|Increase": "increase",
-        "v|New sale": "new export sale", "v|Shipment": "shipment", "v|Shipped / closed": "shipment", "v|Increase": "increase",
-        "i|New sale": "new domestic sale", "i|Delivery": "delivery", "i|Delivered / closed": "delivery", "i|Increase": "increase",
-      }[`${x.tipo}|${x.motivo}`] ?? x.motivo;
+        "c|New purchase": "contrato de compra novo", "c|Increase": "aumento",
+        "v|New sale": "venda exportação nova", "v|Shipment": "embarque", "v|Shipped / closed": "embarque", "v|Increase": "aumento",
+        "i|New sale": "venda interna nova", "i|Delivery": "entrega", "i|Delivered / closed": "entrega", "i|Increase": "aumento",
+      }[`${x.tipo}|${x.motivo}`] ?? (MOTIVO_PT[x.motivo] ?? x.motivo).toLowerCase();
       const novo = x.motivo.startsWith("New");
-      const conta = { c: "Purchases", v: "Exp sales", i: "Int sales" }[x.tipo];
-      linhas.push([`${quem(x, novo ? x.agora : null)} — <span>${txt}${novo ? "" : ` of ${fmtN(q)} sc`}</span>`, `<span class="muted">${conta}</span> ${ef(x.efeito)}`]);
+      const conta = { c: "Compras", v: "Vendas exp.", i: "Vendas int." }[x.tipo];
+      linhas.push([`${quem(x, novo ? x.agora : null)} — <span>${txt}${novo ? "" : ` de ${fmtN(q)} sc`}</span>`, `<span class="muted">${conta}</span> ${ef(x.efeito)}`]);
     }
     // lotes que sobraram: rebeneficiamentos, ligas, saídas para embarque
     const resto = lotes.filter((l) => !usados.has(l));
     if (resto.length) {
       const entrou = resto.filter((l) => l.efeito > 0), saiu = resto.filter((l) => l.efeito < 0);
       const padroes = [...new Set(resto.map((l) => l.padrao).filter(Boolean))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-      linhas.push([`<b>Lot movements</b> <span class="muted">(${esc(padroes.join(", "))})</span> — ${saiu.length ? `<span title="${esc(saiu.map((l) => `${l.chave} (${fmtN(l.efeito)})`).join(", "))}">${saiu.length} lots out or reduced</span> <span class="muted">(${esc(lotesTxt(saiu))})</span>` : ""}${saiu.length && entrou.length ? "; " : ""}${entrou.length ? `<span title="${esc(entrou.map((l) => `${l.chave} (+${fmtN(l.efeito)})`).join(", "))}">${entrou.length} lots in or increased</span> <span class="muted">(${esc(lotesTxt(entrou))})</span>` : ""}`,
-        `<span class="muted">Inventory</span> ${ef(soma(resto))}`]);
+      linhas.push([`<b>Movimentação de lotes</b> <span class="muted">(${esc(padroes.join(", "))})</span> — ${saiu.length ? `<span title="${esc(saiu.map((l) => `${l.chave} (${fmtN(l.efeito)})`).join(", "))}">${saiu.length} lotes saíram ou diminuíram</span> <span class="muted">(${esc(lotesTxt(saiu))})</span>` : ""}${saiu.length && entrou.length ? "; " : ""}${entrou.length ? `<span title="${esc(entrou.map((l) => `${l.chave} (+${fmtN(l.efeito)})`).join(", "))}">${entrou.length} lotes entraram ou aumentaram</span> <span class="muted">(${esc(lotesTxt(entrou))})</span>` : ""}`,
+        `<span class="muted">Estoque</span> ${ef(soma(resto))}`]);
     }
     for (const x of fixs) {
       const fixado = x.antes - x.agora;
       const out = (x.tipo === "c" ? 1 : -1) * fixado;
-      linhas.push([`${quem(x)} — <span>${fixado > 0 ? `fixed ${fmtN(fixado)} sc` : `${fmtN(-fixado)} sc more to fix`}</span>`, `<span class="muted">Outright</span> ${ef(out)}`]);
+      linhas.push([`${quem(x)} — <span>${fixado > 0 ? `fixou ${fmtN(fixado)} sc` : `${fmtN(-fixado)} sc a mais para fixar`}</span>`, `<span class="muted">Outright</span> ${ef(out)}`]);
     }
-    secoes.push(`<div class="pos-alt-secao"><h3>${nome}: ${ef(soma(movs))} <span class="muted">bags</span></h3>
-      <table class="tabela"><thead><tr><th>Movement</th><th class="num">Effect</th></tr></thead>
+    secoes.push(`<div class="pos-alt-secao"><h3>${nome}: ${ef(soma(movs))} <span class="muted">sacas</span></h3>
+      <table class="tabela"><thead><tr><th>Movimento</th><th class="num">Efeito</th></tr></thead>
       <tbody>${linhas.map(([m, e]) => `<tr><td>${m}</td><td class="num nowrap">${e}</td></tr>`).join("")}</tbody></table></div>`);
   }
   return `<div class="pos-alt-texto">${secoes.join("")}</div>`;
@@ -1454,27 +1495,27 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
 // Contratos abertos que ficam fora do long/short (resumo.fisica.fora, de foraDaMatriz):
 // sem data, data fora do período da matriz ou sem padrão. Sempre visível, com a lista aberta.
 const MOTIVO_FORA = {
-  sem_data: (x) => `no ${x.tipo === "c" ? "maturity date (Vencimento)" : x.tipo === "v" ? "shipment date (Embarque)" : "delivery date (Prev. Embarque)"}`,
-  antes: () => "date before the first month of the matrix",
-  depois: () => "date after the last month of the matrix",
-  sem_padrao: () => "no standard (Padrão)",
-  padrao_fora: (x) => `standard ${x.padrao} has no column in the Arabica matrix${x.tipo === "c" ? " (only the exportable part is lost; breakage goes to the Low Grades Code)" : ""}`,
-  parte_exp: (x) => `low grade standard ${x.padrao} with breakage under 100%: the exportable part has no column (only the breakage counts)`,
+  sem_data: (x) => `sem ${x.tipo === "c" ? "data de vencimento (Vencimento)" : x.tipo === "v" ? "data de embarque (Embarque)" : "data de entrega (Prev. Embarque)"}`,
+  antes: () => "data antes do primeiro mês da matriz",
+  depois: () => "data depois do último mês da matriz",
+  sem_padrao: () => "sem padrão (Padrão)",
+  padrao_fora: (x) => `o padrão ${x.padrao} não tem coluna na matriz de Arábica${x.tipo === "c" ? " (só a parte exportável se perde; a quebra vai para o Low Grades Code)" : ""}`,
+  parte_exp: (x) => `padrão low grade ${x.padrao} com quebra abaixo de 100%: a parte exportável não tem coluna (só a quebra conta)`,
 };
 // Contratos em aberto com entregue + a entregar acima das sacas contratadas (ex.: aumento lançado
-// no Digisul depois de entregar tudo). Aparece no topo da Physical e da Open Contracts.
+// no Digisul depois de entregar tudo). Aparece no topo da Physical e da Open Contracts (só admin e quem publica).
 function alertaSaldoAcima(lista) {
   if (!lista?.length) return "";
   const total = lista.reduce((s, x) => s + x.excesso, 0);
-  return `<div class="pos-alerta" role="alert" style="margin:4px 0 10px">${icon("alert")}
-    <div><strong>${esc(tr("Balance above the contract"))} · ${fmtN(lista.length)} ${esc(tr(lista.length === 1 ? "contract" : "contracts"))} · ${fmtN(Math.round(total))} ${esc(tr("bags"))}</strong> —
-      ${esc(tr("delivered + to deliver is more than the contracted bags. Check in Digisul whether an increase or a delivery was posted by mistake: the balance counts in the physical position."))}
+  return `<div class="pos-alerta" role="alert" style="margin:0 0 8px">${icon("alert")}
+    <div><strong>Saldo acima do contrato · ${fmtN(lista.length)} ${lista.length === 1 ? "contrato" : "contratos"} · ${fmtN(Math.round(total))} sacas</strong> —
+      entregue + a entregar passa das sacas contratadas. Confira no Digisul se um aumento ou uma entrega foi lançado por engano: o saldo conta na posição física.
       <div class="tabela-wrap" style="margin-top:6px"><table class="tabela tabela-num">
-        <thead><tr><th>${esc(tr("Type"))}</th><th>${esc(tr("Contract"))}</th><th>${esc(tr("Counterparty"))}</th><th>${esc(tr("Quality"))}</th>
-          <th class="num">${esc(tr("Contracted"))}</th><th class="num">${esc(tr("Delivered"))}</th><th class="num">${esc(tr("To deliver"))}</th><th class="num">${esc(tr("Over the contract"))}</th><th></th></tr></thead>
-        <tbody>${lista.map((x) => `<tr><td>${esc(tr(ROT_TIPO_ALT[x.tipo]))}</td><td>${esc(x.contrato)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
+        <thead><tr><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Qualidade</th>
+          <th class="num">Contratado</th><th class="num">Entregue</th><th class="num">A entregar</th><th class="num">Acima do contrato</th><th></th></tr></thead>
+        <tbody>${lista.map((x) => `<tr><td>${ROT_TIPO_PT[x.tipo]}</td><td>${esc(x.contrato)}</td><td>${esc(x.parceiro ?? "—")}</td><td>${esc(x.padrao ?? "—")}</td>
           ${celNum(x.sacas)}${celNum(x.entregue)}${celNum(x.a_entregar)}${celNum(x.excesso, { forte: true })}
-          <td>${x.tudo_entregue ? `<span class="tag tag-critico">${esc(tr("All delivered, balance left"))}</span>` : `<span class="tag">${esc(tr("Balance above the contract"))}</span>`}</td></tr>`).join("")}</tbody>
+          <td>${x.tudo_entregue ? `<span class="tag tag-critico">Tudo entregue, sobrou saldo</span>` : `<span class="tag">Saldo acima do contrato</span>`}</td></tr>`).join("")}</tbody>
       </table></div>
     </div></div>`;
 }
@@ -1483,18 +1524,18 @@ function alertaSaldoAcima(lista) {
 function alertaForaMatriz(todos, especie) {
   const esp = especie === "conilon" ? "C" : "A";
   const fora = (todos ?? []).filter((x) => x.especie === esp), outros = (todos ?? []).filter((x) => x.especie !== esp);
-  const nomeOutra = esp === "C" ? "Arabica" : "Conilon";
-  const avisoOutra = outros.length ? `${fmtN(outros.length)} ${outros.length === 1 ? "contract" : "contracts"} (${fmtN(Math.round(outros.reduce((s, x) => s + x.sacas, 0)))} bags) out of the ${nomeOutra} long/short — switch to ${nomeOutra} to see ${outros.length === 1 ? "it" : "them"}.` : "";
-  if (!fora.length) return avisoOutra ? `<p class="pos-nota pos-cmp-aviso">${icon("alert")} <span>${avisoOutra}</span></p>` : "";
+  const nomeOutra = esp === "C" ? "Arábica" : "Conilon";
+  const avisoOutra = outros.length ? `${fmtN(outros.length)} ${outros.length === 1 ? "contrato" : "contratos"} (${fmtN(Math.round(outros.reduce((s, x) => s + x.sacas, 0)))} sacas) fora do long/short de ${nomeOutra} — troque para ${nomeOutra} para ${outros.length === 1 ? "vê-lo" : "vê-los"}.` : "";
+  if (!fora.length) return avisoOutra ? `<p class="pos-nota pos-cmp-aviso" style="margin:0 0 8px">${icon("alert")} <span>${avisoOutra}</span></p>` : "";
   const total = fora.reduce((s, x) => s + x.sacas, 0);
   const sinal = (x) => (x.tipo === "c" ? x.sacas : -x.sacas);
-  return `<div class="pos-alerta pos-fora" role="alert">${icon("alert")}
-    <div><strong>${fora.length} open ${esp === "C" ? "Conilon" : "Arabica"} ${fora.length === 1 ? "contract is" : "contracts are"} out of the long/short · ${fmtN(Math.round(total))} bags</strong> —
-      the matrix places each contract in the column of its standard and the month of its date, so these bags do not count anywhere. Fix the field in Digisul and they come in at the next update.
-      <details class="pos-fora-lista"${fora.length <= 8 ? " open" : ""}><summary>${fora.length <= 8 ? "Contracts" : `See the ${fora.length} contracts`}</summary>
+  return `<div class="pos-alerta pos-fora" role="alert" style="margin:0 0 8px">${icon("alert")}
+    <div><strong>${fora.length} ${fora.length === 1 ? "contrato aberto" : "contratos abertos"} de ${esp === "C" ? "Conilon" : "Arábica"} ${fora.length === 1 ? "está" : "estão"} fora do long/short · ${fmtN(Math.round(total))} sacas</strong> —
+      a matriz coloca cada contrato na coluna do seu padrão e no mês da sua data, então essas sacas não contam em lugar nenhum. Corrija o campo no Digisul e elas entram na próxima atualização.
+      <details class="pos-fora-lista"${fora.length <= 8 ? " open" : ""}><summary>${fora.length <= 8 ? "Contratos" : `Ver os ${fora.length} contratos`}</summary>
       <div class="tabela-wrap"><table class="tabela tabela-num">
-        <thead><tr><th>Type</th><th>Contract</th><th>Counterparty</th><th>Quality</th><th class="num">Bags</th><th class="num">Effect if counted</th><th>Problem</th></tr></thead>
-        <tbody>${fora.map((x) => `<tr><td>${ROT_TIPO_ALT[x.tipo]}</td><td>${esc(x.contrato)}</td><td>${esc(x.parceiro ?? "—")}</td>
+        <thead><tr><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Qualidade</th><th class="num">Sacas</th><th class="num">Efeito se contasse</th><th>Problema</th></tr></thead>
+        <tbody>${fora.map((x) => `<tr><td>${ROT_TIPO_PT[x.tipo]}</td><td>${esc(x.contrato)}</td><td>${esc(x.parceiro ?? "—")}</td>
           <td>${esc(x.padrao ?? "—")}</td>${celNum(x.sacas)}${celNum(sinal(x), { forte: true })}
           <td>${esc(MOTIVO_FORA[x.motivo]?.(x) ?? x.motivo)}${x.data && x.motivo !== "sem_data" ? ` (${esc(fmtData(x.data))})` : ""}</td></tr>`).join("")}</tbody>
       </table></div></details>
@@ -1514,25 +1555,29 @@ async function painelFisica(alvo, carga, ctx) {
   };
   const mesesMatriz = () => (estado.especie === "conilon" ? f.conilon?.meses : f.componentes?.meses ?? f.qualidades?.com.map((l) => l.mes)) ?? [];
   // contratos com saldo acima do contratado (só a posição mais recente guarda os contratos)
-  const saldoAcima = ctx.historico ? [] : await ctx.api.positionDetalhe(["purchases", "intsales"]).then(saldoAcimaDoContrato).catch(() => []);
+  // alertas, posição por mês e o que mudou: só admin e quem publica a Position (ctx.ve); os demais veem só a matriz
+  const saldoAcima = ctx.historico || !ctx.ve ? [] : await ctx.api.positionDetalhe(["purchases", "intsales"]).then(saldoAcimaDoContrato).catch(() => []);
+  const NOME_GRUPO_PT = { exportable: "Exportável", lowgrade: "Low Grade" };
 
   const desenhar = () => {
     const b = f[grupo];
+    const minMes = minimizados.has("fisicaMes");
     alvo.innerHTML = `
-    ${alertaSaldoAcima(saldoAcima)}
-    ${alertaForaMatriz(f.fora, estado.especie)}
+    ${ctx.ve ? blocoAlertas("alertasFisica", [alertaSaldoAcima(saldoAcima), alertaForaMatriz(f.fora, estado.especie)]) : ""}
     ${matrizPorPadrao(f, estado)}
-    <div class="pos-filtros">${segmentos("segGrupo", grupos.map((k) => [k, NOME_GRUPO[k]]), grupo)}</div>
-    <section class="pos-card">
-      <div class="pos-card-h"><h2>Physical position by month · ${NOME_GRUPO[grupo]}</h2>
-        <p class="muted">Inventory, purchases and sales (export + domestic) of each month, and the running net physical position.</p></div>
-      <div class="tabela-wrap pos-tabela"><table class="tabela tabela-num">
-        <thead><tr><th>Month</th><th>Inventory</th><th>Purchases</th><th>Exp sales</th><th>Domestic sales</th><th>Net (running)</th></tr></thead>
+    ${ctx.ve ? `<section class="pos-card pos-adm" data-sem-traducao>
+      <div class="pos-card-h pos-card-h-linha"><div><h2>Posição física por mês · ${NOME_GRUPO_PT[grupo]}</h2>
+        <p class="muted">${minMes ? "Minimizado." : "Estoque, compras e vendas (exportação + mercado interno) de cada mês, e a posição física líquida acumulada."}</p></div>
+        <div class="pos-acoes">${minMes ? "" : segmentos("segGrupo", grupos.map((k) => [k, NOME_GRUPO_PT[k]]), grupo)}${botaoMinimizar("fisicaMes")}</div></div>
+      ${minMes ? "" : `<div class="tabela-wrap pos-tabela"><table class="tabela tabela-num">
+        <thead><tr><th>Mês</th><th>Estoque</th><th>Compras</th><th>Vendas exp.</th><th>Vendas internas</th><th>Líquido (acumulado)</th></tr></thead>
         <tbody>${b.meses.map((m) => `<tr><td>${fmtMes(m.mes)}</td>${celNum(m.inventory)}${celNum(m.purchases)}${celNum(m.exp_sales)}${celNum(m.domestic_sales)}${celNum(m.net, { forte: true })}</tr>`).join("")}</tbody>
         ${b.total ? `<tfoot><tr class="total"><th scope="row">Total</th>${celNum(b.total.inventory, { forte: true })}${celNum(b.total.purchases, { forte: true })}${celNum(b.total.exp_sales, { forte: true })}${celNum(b.total.domestic_sales, { forte: true })}${celNum(b.total.net, { forte: true })}</tr></tfoot>` : ""}
-      </table></div>
+      </table></div>`}
     </section>
-    ${cardAlteracoes(carga.resumo, { especie: estado.especie === "conilon" ? "C" : "A" }, estado.especie === "conilon" ? "Conilon" : "Arabica")}`;
+    ${cardAlteracoes(carga.resumo, { especie: estado.especie === "conilon" ? "C" : "A" }, estado.especie === "conilon" ? "Conilon" : "Arábica")}` : ""}`;
+
+    ligarMinimizar(alvo, desenhar);
 
     ligarAlteracoes(alvo, desenhar);
     ligarSegmentos(alvo, "segGrupo", (k) => { grupo = k; desenhar(); });
@@ -1765,7 +1810,7 @@ async function painelContratos(alvo, carga, ctx) {
   for (const r of detalhes.expsales ?? []) { r.diferencial = difExportacao(r); r.vlr_final = precoExportacao(r); }
   const temLotes = (detalhes.purchases ?? []).some((r) => "lotes_a_fixar" in r);
   const alertas = alertasFixacao(detalhes);
-  const saldoAcima = saldoAcimaDoContrato(detalhes);
+  const saldoAcima = ctx.ve ? saldoAcimaDoContrato(detalhes) : []; // só admin e quem publica
   // estufado e pendente de saída do estoque: Prev. Carga anterior a hoje e ainda com saldo
   // (vem da sincronização com o Digisul; null = ainda não há)
   const hoje = hojeIso();
@@ -1839,7 +1884,7 @@ async function painelContratos(alvo, carga, ctx) {
     const porTipo = Object.keys(CAMPO_MES).map((k) => [k, (alertas.vencido.tipos[k] ?? 0) + (alertas.urgente.tipos[k] ?? 0)]).filter(([, n]) => n);
 
     alvo.innerHTML = `
-    ${alertaSaldoAcima(saldoAcima)}
+    ${blocoAlertas("alertasContratos", [alertaSaldoAcima(saldoAcima)])}
     ${temLotes && totalAlerta ? `<div class="pos-alerta" role="alert">${icon("alert")}
       <div><strong>Fixation alert:</strong>
         ${alertas.vencido.c ? `${alertas.vencido.c} ${alertas.vencido.c === 1 ? "contract" : "contracts"} (${fmtLotes(alertas.vencido.l)} lots) past the first notice day` : ""}
@@ -1876,6 +1921,7 @@ async function painelContratos(alvo, carga, ctx) {
         : `<tr><td colspan="${def.cols.length}" class="vazio-td">No contracts match these filters.</td></tr>`}</tbody>
     </table></div>`;
 
+    ligarMinimizar(alvo, desenhar);
     ligarSegmentos(alvo, "segAba", (k) => { aba = k; qualidade = ""; busca = ""; mes = ""; fix = ""; ordem = null; desenhar(); });
     const fb = $("#fBusca", alvo);
     fb.addEventListener("input", () => { busca = fb.value; desenhar(); $("#fBusca", alvo).focus(); $("#fBusca", alvo).setSelectionRange(busca.length, busca.length); });
