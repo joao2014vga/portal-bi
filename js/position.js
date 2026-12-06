@@ -1447,7 +1447,7 @@ function legendaPeneiras(d) {
   </section>`;
 }
 // contratos e lotes de uma célula da matriz por peneira, com a parte de cada um
-function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }) {
+function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }, clientes = new Map()) {
   const linhas = qualidades.flatMap((col) => (d.porCol[col] ?? []).filter((e) => e.i <= i).map((e) => ({ ...e, col })));
   const secoes = [0, 1, 2, 3].map((c) => {
     const por = new Map();
@@ -1469,8 +1469,8 @@ function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }) {
       <div class="pos-alt-resumo">${secoes.map((s) => `<span>${ROT[s.c]}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}</div>
       ${secoes.map((s) => `<h3 class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas</span></h3>
         <div class="tabela-wrap"><table class="tabela tabela-num">
-          <thead><tr><th>${ID[s.ls[0].tipo][0]}</th><th>${ID[s.ls[0].tipo][1]}</th><th>Padrão</th>${variasCols ? "<th>Peneira</th>" : ""}<th>Peneiras no Digisul</th><th class="num">Parte</th>${s.c ? "<th>Mês</th>" : ""}<th class="num">Sacas</th></tr></thead>
-          <tbody>${s.ls.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td><td>${esc(l.padrao ?? "—")}</td>${variasCols ? `<td>${esc(l.col)}</td>` : ""}
+          <thead><tr><th>${ID[s.ls[0].tipo][0]}</th><th>${ID[s.ls[0].tipo][1]}</th>${s.ls[0].tipo === "v" ? "<th>Cliente final</th>" : ""}<th>Padrão</th>${variasCols ? "<th>Peneira</th>" : ""}<th>Peneiras no Digisul</th><th class="num">Parte</th>${s.c ? "<th>Mês</th>" : ""}<th class="num">Sacas</th></tr></thead>
+          <tbody>${s.ls.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td>${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao ?? "—")}</td>${variasCols ? `<td>${esc(l.col)}</td>` : ""}
             <td class="pos-peneira">${esc(fmtPeneira(l.bruto))}</td><td class="num">${Math.round(l.pct * 1000) / 10}%</td>
             ${s.c ? `<td>${esc([...l.meses].sort((a, b) => a - b).map((m) => mesLongo(d.meses[m])).join(", "))}</td>` : ""}${celNum(l.v, { forte: true })}</tr>`).join("")}</tbody>
         </table></div>`).join("") || `<p class="muted">Nenhum contrato ou lote nesta célula.</p>`}</div>`,
@@ -1555,6 +1555,11 @@ let composicaoCache = null;
 // peneira de cada lote (Inventory "Peneiras") e contrato (Purchases/ExpSales/IntSales "Peneira"),
 // por tipo do item da composição: { e: Map(lote → peneiras), c|v|i: Map(contrato → peneira) }
 let peneirasCache = null;
+// cliente final de cada venda de exportação (aba Vendas: Alertas / Referência, mesma regra do Power BI)
+let clientesCache = null;
+const carregarClientes = (ctx) => (clientesCache ??= ctx.api.positionDetalhe(["vendas"])
+  .then((d) => new Map((d.vendas ?? []).map((r) => [r.contrato, clientePadronizado(r)]).filter(([, c]) => c && c !== SEM_CLIENTE)))
+  .catch(() => new Map()));
 const ABA_PENEIRA = { e: ["inventory", "lote", "peneiras"], c: ["purchases", "contrato", "peneira"], v: ["expsales", "contrato", "peneira"], i: ["intsales", "contrato", "peneira"] };
 // "13/16(70.00%),17/18(15.00%)" → "13/16 (70%), 17/18 (15%)"
 const fmtPeneira = (s) => (s ? String(s).replace(/\.00%/g, "%").replace(/\s*\(/g, " (").replace(/,\s*/g, ", ") : "—");
@@ -1567,7 +1572,7 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
     peneirasCache ??= ctx.api.positionDetalhe(Object.values(ABA_PENEIRA).map(([t]) => t)).then((d) => Object.fromEntries(
       Object.entries(ABA_PENEIRA).map(([tipo, [t, k, campo]]) => [tipo, new Map((d[t] ?? []).filter((r) => r[campo]).map((r) => [r[k], r[campo]]))]),
     )).catch(() => ({}));
-    const [fi, peneiras] = await Promise.all([composicaoCache, peneirasCache]);
+    const [fi, peneiras, clientes] = await Promise.all([composicaoCache, peneirasCache, carregarClientes(ctx)]);
     const peneiraDe = (l) => peneiras[l.tipo]?.get(l.chave) ?? null;
     const dados = fi?.[estado.especie === "conilon" ? "conilon" : "arabica"];
     if (!dados) throw new Error("Upload the Position again (or update from Digisul) to see what makes up each number.");
@@ -1608,8 +1613,8 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
           const comPeneira = s.linhas.some((l) => peneiraDe(l));
           return `<h3 class="pos-comp-h">${tr(ROT_COMP_FIS[s.c])} <span class="muted">· ${s.linhas.length} · ${fmtN(Math.round(s.total))} bags</span></h3>
           <div class="tabela-wrap"><table class="tabela tabela-num">
-            <thead><tr><th>${rotChave}</th><th>${rotParc}</th>${variasQ ? "<th>Quality</th>" : ""}${comPeneira ? "<th>Sieve</th>" : ""}${s.c ? "<th>Month</th>" : ""}<th class="num">Bags</th></tr></thead>
-            <tbody>${s.linhas.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${variasQ ? `<td>${esc(l.padrao)}</td>` : ""}${comPeneira ? `<td class="pos-peneira">${esc(fmtPeneira(peneiraDe(l)))}</td>` : ""}${s.c ? `<td>${esc(mesesTxt(l))}</td>` : ""}${celNum(l.v)}</tr>`).join("")}</tbody>
+            <thead><tr><th>${rotChave}</th><th>${rotParc}</th>${s.linhas[0].tipo === "v" ? "<th>End client</th>" : ""}${variasQ ? "<th>Quality</th>" : ""}${comPeneira ? "<th>Sieve</th>" : ""}${s.c ? "<th>Month</th>" : ""}<th class="num">Bags</th></tr></thead>
+            <tbody>${s.linhas.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td>${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}${variasQ ? `<td>${esc(l.padrao)}</td>` : ""}${comPeneira ? `<td class="pos-peneira">${esc(fmtPeneira(peneiraDe(l)))}</td>` : ""}${s.c ? `<td>${esc(mesesTxt(l))}</td>` : ""}${celNum(l.v)}</tr>`).join("")}</tbody>
           </table></div>`;
         }).join("") || `<p class="muted">No contracts or lots in this cell.</p>`}`,
     });
@@ -1674,7 +1679,7 @@ function alertaForaMatriz(todos, especie) {
 }
 
 async function painelFisica(alvo, carga, ctx) {
-  composicaoCache = null; peneirasCache = null;
+  composicaoCache = null; peneirasCache = null; clientesCache = null;
   const f = carga.resumo.fisica;
   const grupos = ["exportable", "lowgrade"].filter((k) => f[k]);
   let grupo = grupos[0];
@@ -1755,7 +1760,7 @@ async function painelFisica(alvo, carga, ctx) {
     $$(".pbi-cel", alvo).forEach((td) => td.addEventListener("click", () => {
       const cel = { rotulo: td.dataset.g, qualidades: td.dataset.qs.split(",").filter(Boolean), i: Number(td.dataset.i),
         mes: mesesMatriz()[Number(td.dataset.i)], valor: td.textContent.trim() };
-      if (pen?.d) abrirComposicaoPeneira(pen.d, cel); else abrirComposicao(ctx, estado, cel);
+      if (pen?.d) { const d = pen.d; carregarClientes(ctx).then((cli) => abrirComposicaoPeneira(d, cel, cli)); } else abrirComposicao(ctx, estado, cel);
     }));
     $("#pbiImagem", alvo)?.addEventListener("click", (ev) => salvarImagemFisica(ev.currentTarget, f, estado, carga, ctx));
     $("#pbiDe", alvo)?.addEventListener("change", (e) => { estado.de = e.target.value; desenhar(); });
