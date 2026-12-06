@@ -1364,8 +1364,8 @@ const formulaComps = (ligados) => Object.keys(NOME_COMP).filter((k) => ligados.i
 // o saldo em aberto (o que já foi entregue virou lote, com as peneiras dele). O total bate com a
 // matriz por padrão. Para mudar uma peneira de grupo, é só mexer nas listas abaixo.
 const GRUPOS_PENEIRA = [
-  ["LTGB", "Graúdo (17/18)", ["17/18", "15/18", "16/18", "17", "18", "19", "17 UP", "18 UP", "19 UP"]],
-  ["MTGB", "Médio (13 a 16)", ["13/16", "13/14", "13/15", "13/18", "14/16", "15/16", "16 UP", "15 UP", "14 UP", "13", "14", "15", "16",
+  ["LTGB", "Graúdo (17/18 e 16 UP)", ["17/18", "15/18", "16/18", "16 UP", "17", "18", "19", "17 UP", "18 UP", "19 UP"]],
+  ["MTGB", "Médio (13 a 16)", ["13/16", "13/14", "13/15", "13/18", "14/16", "15/16", "15 UP", "14 UP", "13", "14", "15", "16",
     "13 AC", "13 ABAIXO", "12 UP", "12"]],
   // moka é grupo próprio (não é low grade): tudo que foi comprado como moka (MOKA 10, MOKA 9/11, 15/16 MOKA…)
   ["MOKA", "Moka (todas as mokas)", ["*MOKA*"]],
