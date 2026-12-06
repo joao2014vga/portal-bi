@@ -1456,7 +1456,11 @@ function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }, client
       const l = por.get(k) ?? por.set(k, { ...e, meses: new Set(), v: 0 }).get(k);
       l.meses.add(e.i); l.v += e.v;
     }
-    const ls = [...por.values()].filter((l) => Math.abs(l.v) >= 0.005).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+    const todas = [...por.values()].filter((l) => Math.abs(l.v) >= 0.005);
+    const ls = todas.filter((l) => Math.abs(l.v) >= 0.5).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+    // sobras de menos de meia saca numa linha só, para a soma continuar batendo com a célula
+    const miudos = todas.filter((l) => Math.abs(l.v) < 0.5), vMiudos = miudos.reduce((t, l) => t + l.v, 0);
+    if (miudos.length && Math.abs(vMiudos) >= 0.005) ls.push({ ...miudos[0], chave: `${miudos.length} × < ½`, parceiro: "Sobras de menos de meia saca", padrao: "", bruto: null, pct: NaN, col: "", sobra: true, meses: new Set(miudos.flatMap((l) => [...l.meses])), v: vMiudos });
     return { c, ls, total: ls.reduce((s, l) => s + l.v, 0) };
   }).filter((s) => s.ls.length);
   const ROT = ["Estoque", "Compras", "Vendas exportação", "Vendas internas"];
@@ -1470,9 +1474,9 @@ function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }, client
       ${secoes.map((s) => `<h3 class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas</span></h3>
         <div class="tabela-wrap"><table class="tabela tabela-num">
           <thead><tr><th>${ID[s.ls[0].tipo][0]}</th><th>${ID[s.ls[0].tipo][1]}</th>${s.ls[0].tipo === "v" ? "<th>Cliente final</th>" : ""}<th>Padrão</th>${variasCols ? "<th>Peneira</th>" : ""}<th>Peneiras no Digisul</th><th class="num">Parte</th>${s.c ? "<th>Mês</th>" : ""}<th class="num">Sacas</th></tr></thead>
-          <tbody>${s.ls.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td>${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao ?? "—")}</td>${variasCols ? `<td>${esc(l.col)}</td>` : ""}
-            <td class="pos-peneira">${esc(fmtPeneira(l.bruto))}</td><td class="num">${Math.round(l.pct * 1000) / 10}%</td>
-            ${s.c ? `<td>${esc([...l.meses].sort((a, b) => a - b).map((m) => mesLongo(d.meses[m])).join(", "))}</td>` : ""}${celNum(l.v, { forte: true })}</tr>`).join("")}</tbody>
+          <tbody>${s.ls.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td style="white-space:normal;min-width:150px;max-width:260px">${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td style="white-space:normal;max-width:160px">${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao || "—")}</td>${variasCols ? `<td>${esc(l.col || "—")}</td>` : ""}
+            <td class="pos-peneira" style="min-width:170px">${esc(fmtPeneira(l.bruto))}</td><td class="num">${Number.isFinite(l.pct) ? `${Math.round(l.pct * 1000) / 10}%` : "—"}</td>
+            ${s.c ? `<td>${esc([...l.meses].sort((a, b) => a - b).map((m) => mesLongo(d.meses[m])).join(", "))}</td>` : ""}${l.sobra ? `<td class="num">${(Math.round(l.v * 10) / 10).toLocaleString(LOCALE)}</td>` : celNum(l.v, { forte: true })}</tr>`).join("")}</tbody>
         </table></div>`).join("") || `<p class="muted">Nenhum contrato ou lote nesta célula.</p>`}</div>`,
   });
   const m = $$(".modal").at(-1);
