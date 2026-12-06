@@ -1367,16 +1367,24 @@ const GRUPOS_PENEIRA = [
   ["LTGB", "Graúdo (17/18)", ["17/18", "15/18", "16/18", "17", "18", "19", "17 UP", "18 UP", "19 UP"]],
   ["MTGB", "Médio (13 a 16)", ["13/16", "13/14", "13/15", "13/18", "14/16", "15/16", "16 UP", "15 UP", "14 UP", "13", "14", "15", "16",
     "13 AC", "13 ABAIXO", "12 UP", "12"]],
-  ["LOW GRADE", "Low grade (consumo, grinders, resíduos)", ["MOKA*", "CONSUMO*", "GRINDERS*", "*DEF*", "FUNDO", "RESIDUO", "VENTO", "ESCOLHA", "PEDRA", "CATADO"]],
+  // moka é grupo próprio (não é low grade): tudo que foi comprado como moka (MOKA 10, MOKA 9/11, 15/16 MOKA…)
+  ["MOKA", "Moka (todas as mokas)", ["*MOKA*"]],
+  ["LOW GRADE", "Low grade (consumo, grinders, resíduos)", ["CONSUMO*", "GRINDERS*", "*DEF*", "FUNDO", "RESIDUO", "VENTO", "ESCOLHA", "PEDRA", "CATADO"]],
 ];
+// a moka vem antes dos outros grupos: "15/16 MOKA" é moka, não médio
+const ORDEM_REGRAS_PENEIRA = ["MOKA", "LTGB", "MTGB", "LOW GRADE"];
 // decididas aqui, fora da medida DAX original: confirmar
-const PENEIRA_A_CONFIRMAR = new Set(["12 UP", "12", "CATADO", "MOKA*", "*DEF*"]);
+const PENEIRA_A_CONFIRMAR = new Set(["12 UP", "12", "CATADO", "*DEF*"]);
 const SEM_CLASSE = "SEM CLASSIFICAÇÃO";
 const normPeneira = (s) => String(s ?? "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 const casaRegra = (nome, regra) => (regra.startsWith("*") && regra.endsWith("*") ? nome.includes(regra.slice(1, -1))
   : regra.endsWith("*") ? nome.startsWith(regra.slice(0, -1)) : nome === regra);
 function regraDaPeneira(nome) {
-  for (const [g, , regras] of GRUPOS_PENEIRA) { const r = regras.find((x) => casaRegra(nome, x)); if (r) return [g, r]; }
+  for (const g of ORDEM_REGRAS_PENEIRA) {
+    const regras = GRUPOS_PENEIRA.find(([k]) => k === g)?.[2] ?? [];
+    const r = regras.find((x) => casaRegra(nome, x));
+    if (r) return [g, r];
+  }
   return [SEM_CLASSE, null];
 }
 // "17/18-22.00%,13/16-58.00%" · "14/16(100.00%)" · "17/18" → [{ nome, pct }] somando 1
