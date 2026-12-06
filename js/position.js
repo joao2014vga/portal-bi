@@ -1471,16 +1471,31 @@ function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }, client
     largura: "modal-xl",
     corpo: `<div data-sem-traducao><p>Posição acumulada até <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> sacas</p>
       <div class="pos-alt-resumo">${secoes.map((s) => `<span>${ROT[s.c]}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Clique em + para abrir cada parte.</span>` : ""}</div>
-      ${secoes.map((s) => `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}><summary class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas</span></summary>
+      ${barraSoMes(`Mostrar só o que é de ${mesLongo(mes)}`, "Linhas destacadas são deste mês; as esmaecidas são de meses anteriores e entram no acumulado.")}
+      ${secoes.map((s) => `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}${s.ls.some((l) => l.meses.has(i)) ? "" : " data-sem-mes"}><summary class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas · deste mês: ${s.ls.filter((l) => l.meses.has(i)).length} · ${fmtN(Math.round(somaDoMes(s.ls, i)))} sacas</span></summary>
         <div class="tabela-wrap"><table class="tabela tabela-num">
           <thead><tr><th>${ID[s.ls[0].tipo][0]}</th><th>${ID[s.ls[0].tipo][1]}</th>${s.ls[0].tipo === "v" ? "<th>Cliente final</th>" : ""}<th>Padrão</th>${variasCols ? "<th>Peneira</th>" : ""}<th>Peneiras no Digisul</th><th class="num">Parte</th>${s.c ? "<th>Mês</th>" : ""}<th class="num">Sacas</th></tr></thead>
-          <tbody>${s.ls.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td style="white-space:normal;min-width:150px;max-width:260px">${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td style="white-space:normal;max-width:160px">${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao || "—")}</td>${variasCols ? `<td>${esc(l.col || "—")}</td>` : ""}
+          <tbody>${s.ls.map((l) => `<tr${attrLinhaMes(l, i)}><td>${esc(l.chave ?? "—")}</td><td style="white-space:normal;min-width:150px;max-width:260px">${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td style="white-space:normal;max-width:160px">${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao || "—")}</td>${variasCols ? `<td>${esc(l.col || "—")}</td>` : ""}
             <td class="pos-peneira" style="min-width:170px">${esc(fmtPeneira(l.bruto))}</td><td class="num">${Number.isFinite(l.pct) ? `${Math.round(l.pct * 1000) / 10}%` : "—"}</td>
             ${s.c ? `<td>${esc([...l.meses].sort((a, b) => a - b).map((m) => mesLongo(d.meses[m])).join(", "))}</td>` : ""}${l.sobra ? `<td class="num">${(Math.round(l.v * 10) / 10).toLocaleString(LOCALE)}</td>` : celNum(l.v, { forte: true })}</tr>`).join("")}</tbody>
         </table></div></details>`).join("") || `<p class="muted">Nenhum contrato ou lote nesta célula.</p>`}</div>`,
   });
   const m = $$(".modal").at(-1);
-  if (m) { m.classList.add("pos"); marcarNegativos(m); }
+  if (m) { m.classList.add("pos"); marcarNegativos(m); ligarSoMes(m); }
+}
+// Detalhamento: o que é do mês clicado fica destacado e o que vem de meses anteriores fica
+// esmaecido; a caixa "só deste mês" esconde o resto. Não muda o número da célula (o acumulado).
+const attrLinhaMes = (l, i) => (l.meses?.has(i) ? ` style="background:rgba(31,111,74,.09)"` : ` data-anterior style="opacity:.5"`);
+const somaDoMes = (ls, i) => ls.filter((l) => l.meses?.has(i)).reduce((s, l) => s + l.v, 0);
+const barraSoMes = (rotulo, nota) => `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:6px 0 2px">
+  <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-weight:500"><input type="checkbox" data-so-mes> ${esc(rotulo)}</label>
+  <span class="muted" style="font-size:12.5px">${esc(nota)}</span></div>`;
+function ligarSoMes(m) {
+  const cx = m.querySelector("[data-so-mes]");
+  cx?.addEventListener("change", () => {
+    m.querySelectorAll("tr[data-anterior]").forEach((tr) => { tr.style.display = cx.checked ? "none" : ""; });
+    m.querySelectorAll("details[data-sem-mes]").forEach((d) => { d.style.display = cx.checked ? "none" : ""; });
+  });
 }
 
 function matrizPorPadrao(f, estado, pen = null) {
@@ -1610,21 +1625,22 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
       largura: "modal-xl",
       corpo: `<p><span>Accumulated position up to</span> <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> <span>bags</span></p>
         <div class="pos-alt-resumo">${secoes.map((s) => `<span>${esc(tr(ROT_COMP_FIS[s.c]))}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Click + to open each section.</span>` : ""}</div>
+        ${barraSoMes(`Show only ${mesLongo(mes)}`, "Highlighted rows fall in this month; faded rows are from earlier months and count in the accumulated position.")}
         ${valor && Math.abs(Math.abs(total) - (Number(String(valor).replace(/[^\d]/g, "")) || 0)) > 1
           ? `<p class="muted pos-nota">${icon("info")} Sum of the lines: ${fmtN(Math.round(total))} bags.</p>` : ""}
         ${secoes.map((s) => {
           const [rotChave, rotParc] = ROT_ID_FIS[s.linhas[0].tipo];
           const comPeneira = s.linhas.some((l) => peneiraDe(l));
-          return `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}><summary class="pos-comp-h">${tr(ROT_COMP_FIS[s.c])} <span class="muted">· ${s.linhas.length} · ${fmtN(Math.round(s.total))} bags</span></summary>
+          return `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}${s.linhas.some((l) => l.meses.has(i)) ? "" : " data-sem-mes"}><summary class="pos-comp-h">${tr(ROT_COMP_FIS[s.c])} <span class="muted">· ${s.linhas.length} · ${fmtN(Math.round(s.total))} bags · this month: ${s.linhas.filter((l) => l.meses.has(i)).length} · ${fmtN(Math.round(somaDoMes(s.linhas, i)))} bags</span></summary>
           <div class="tabela-wrap"><table class="tabela tabela-num">
             <thead><tr><th>${rotChave}</th><th>${rotParc}</th>${s.linhas[0].tipo === "v" ? "<th>End client</th>" : ""}${variasQ ? "<th>Quality</th>" : ""}${comPeneira ? "<th>Sieve</th>" : ""}${s.c ? "<th>Month</th>" : ""}<th class="num">Bags</th></tr></thead>
-            <tbody>${s.linhas.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td>${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}${variasQ ? `<td>${esc(l.padrao)}</td>` : ""}${comPeneira ? `<td class="pos-peneira">${esc(fmtPeneira(peneiraDe(l)))}</td>` : ""}${s.c ? `<td>${esc(mesesTxt(l))}</td>` : ""}${celNum(l.v)}</tr>`).join("")}</tbody>
+            <tbody>${s.linhas.map((l) => `<tr${attrLinhaMes(l, i)}><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td>${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}${variasQ ? `<td>${esc(l.padrao)}</td>` : ""}${comPeneira ? `<td class="pos-peneira">${esc(fmtPeneira(peneiraDe(l)))}</td>` : ""}${s.c ? `<td>${esc(mesesTxt(l))}</td>` : ""}${celNum(l.v)}</tr>`).join("")}</tbody>
           </table></div></details>`;
         }).join("") || `<p class="muted">No contracts or lots in this cell.</p>`}`,
     });
     // os negativos do modal também ficam em vermelho
     const m = $$(".modal").at(-1);
-    if (m) { m.classList.add("pos"); marcarNegativos(m); }
+    if (m) { m.classList.add("pos"); marcarNegativos(m); ligarSoMes(m); }
   } catch (e) {
     composicaoCache = null; peneirasCache = null;
     toast(e.message, "erro");
