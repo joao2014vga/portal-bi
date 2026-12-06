@@ -1470,14 +1470,14 @@ function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }, client
     titulo: `${rotulo} · ${mesLongo(mes)}`,
     largura: "modal-xl",
     corpo: `<div data-sem-traducao><p>Posição acumulada até <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> sacas</p>
-      <div class="pos-alt-resumo">${secoes.map((s) => `<span>${ROT[s.c]}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}</div>
-      ${secoes.map((s) => `<h3 class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas</span></h3>
+      <div class="pos-alt-resumo">${secoes.map((s) => `<span>${ROT[s.c]}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Clique em + para abrir cada parte.</span>` : ""}</div>
+      ${secoes.map((s) => `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}><summary class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas</span></summary>
         <div class="tabela-wrap"><table class="tabela tabela-num">
           <thead><tr><th>${ID[s.ls[0].tipo][0]}</th><th>${ID[s.ls[0].tipo][1]}</th>${s.ls[0].tipo === "v" ? "<th>Cliente final</th>" : ""}<th>Padrão</th>${variasCols ? "<th>Peneira</th>" : ""}<th>Peneiras no Digisul</th><th class="num">Parte</th>${s.c ? "<th>Mês</th>" : ""}<th class="num">Sacas</th></tr></thead>
           <tbody>${s.ls.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td style="white-space:normal;min-width:150px;max-width:260px">${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td style="white-space:normal;max-width:160px">${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao || "—")}</td>${variasCols ? `<td>${esc(l.col || "—")}</td>` : ""}
             <td class="pos-peneira" style="min-width:170px">${esc(fmtPeneira(l.bruto))}</td><td class="num">${Number.isFinite(l.pct) ? `${Math.round(l.pct * 1000) / 10}%` : "—"}</td>
             ${s.c ? `<td>${esc([...l.meses].sort((a, b) => a - b).map((m) => mesLongo(d.meses[m])).join(", "))}</td>` : ""}${l.sobra ? `<td class="num">${(Math.round(l.v * 10) / 10).toLocaleString(LOCALE)}</td>` : celNum(l.v, { forte: true })}</tr>`).join("")}</tbody>
-        </table></div>`).join("") || `<p class="muted">Nenhum contrato ou lote nesta célula.</p>`}</div>`,
+        </table></div></details>`).join("") || `<p class="muted">Nenhum contrato ou lote nesta célula.</p>`}</div>`,
   });
   const m = $$(".modal").at(-1);
   if (m) { m.classList.add("pos"); marcarNegativos(m); }
@@ -1609,17 +1609,17 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
       titulo: `${rotulo} · ${mesLongo(mes)}`,
       largura: "modal-xl",
       corpo: `<p><span>Accumulated position up to</span> <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> <span>bags</span></p>
-        <div class="pos-alt-resumo">${secoes.map((s) => `<span>${esc(tr(ROT_COMP_FIS[s.c]))}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}</div>
+        <div class="pos-alt-resumo">${secoes.map((s) => `<span>${esc(tr(ROT_COMP_FIS[s.c]))}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Click + to open each section.</span>` : ""}</div>
         ${valor && Math.abs(Math.abs(total) - (Number(String(valor).replace(/[^\d]/g, "")) || 0)) > 1
           ? `<p class="muted pos-nota">${icon("info")} Sum of the lines: ${fmtN(Math.round(total))} bags.</p>` : ""}
         ${secoes.map((s) => {
           const [rotChave, rotParc] = ROT_ID_FIS[s.linhas[0].tipo];
           const comPeneira = s.linhas.some((l) => peneiraDe(l));
-          return `<h3 class="pos-comp-h">${tr(ROT_COMP_FIS[s.c])} <span class="muted">· ${s.linhas.length} · ${fmtN(Math.round(s.total))} bags</span></h3>
+          return `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}><summary class="pos-comp-h">${tr(ROT_COMP_FIS[s.c])} <span class="muted">· ${s.linhas.length} · ${fmtN(Math.round(s.total))} bags</span></summary>
           <div class="tabela-wrap"><table class="tabela tabela-num">
             <thead><tr><th>${rotChave}</th><th>${rotParc}</th>${s.linhas[0].tipo === "v" ? "<th>End client</th>" : ""}${variasQ ? "<th>Quality</th>" : ""}${comPeneira ? "<th>Sieve</th>" : ""}${s.c ? "<th>Month</th>" : ""}<th class="num">Bags</th></tr></thead>
             <tbody>${s.linhas.map((l) => `<tr><td>${esc(l.chave ?? "—")}</td><td>${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td>${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}${variasQ ? `<td>${esc(l.padrao)}</td>` : ""}${comPeneira ? `<td class="pos-peneira">${esc(fmtPeneira(peneiraDe(l)))}</td>` : ""}${s.c ? `<td>${esc(mesesTxt(l))}</td>` : ""}${celNum(l.v)}</tr>`).join("")}</tbody>
-          </table></div>`;
+          </table></div></details>`;
         }).join("") || `<p class="muted">No contracts or lots in this cell.</p>`}`,
     });
     // os negativos do modal também ficam em vermelho
