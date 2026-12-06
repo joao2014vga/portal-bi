@@ -1531,7 +1531,7 @@ function matrizPorPadrao(f, estado, pen = null) {
 
   return `<section class="pos-card pbi-fisica">
     <div class="pbi-topo">
-      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span></div>
+      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
       <div class="pbi-seg" role="group" aria-label="Components">${COMPS_FISICA.map(([k, rot]) =>
         `<button type="button" data-comp="${k}" class="${estado.comps.has(k) ? "on" : ""}" aria-pressed="${estado.comps.has(k)}" ${comp ? "" : "disabled"}>${esc(tr(rot).toUpperCase())}</button>`).join("")}</div>
       <div class="pbi-legenda"><span><i class="long"></i>LONG</span><span><i class="short"></i>SHORT</span><span><i class="nil"></i>NIL</span></div>
@@ -1544,7 +1544,9 @@ function matrizPorPadrao(f, estado, pen = null) {
         <button type="button" class="btn btn-ghost" data-meses="-1" ${de === ate ? "disabled" : ""}>− 1 month</button>
         <button type="button" class="btn btn-ghost" data-meses="1" ${ate === ym.at(-1) ? "disabled" : ""}>+ 1 month</button>
       </span>
-      ${porPeneira ? "" : `<button type="button" class="btn" id="pbiImagem" style="height:34px;padding:0 12px;margin-left:auto"
+      ${estado.podeSimular ? `<button type="button" class="btn${estado.sim?.size ? " btn-primary" : ""}" data-sim-abrir data-sem-traducao style="height:34px;padding:0 12px;margin-left:auto"
+        title="Ver como fica a posição sem alguns contratos (washout, cancelamento)">${icon("search")}<span>${estado.sim?.size ? `Simulação (${estado.sim.size})` : "Simular"}</span></button>` : ""}
+      ${porPeneira ? "" : `<button type="button" class="btn" id="pbiImagem" style="height:34px;padding:0 12px;${estado.podeSimular ? "" : "margin-left:auto"}"
         title="Download Arabica (top) and Conilon (bottom) as one image, with the filters on screen">${icon("image")}<span>Save image</span></button>`}
     </div>
     ${comp ? "" : `<p class="muted pos-nota">${icon("info")} Upload the Position again to choose the components — this data was saved before they were read separately.</p>`}
@@ -1591,6 +1593,147 @@ const ABA_PENEIRA = { e: ["inventory", "lote", "peneiras"], c: ["purchases", "co
 // "13/16(70.00%),17/18(15.00%)" → "13/16 (70%), 17/18 (15%)"
 const fmtPeneira = (s) => (s ? String(s).replace(/\.00%/g, "%").replace(/\s*\(/g, " (").replace(/,\s*/g, ", ") : "—");
 
+// ── Simulação: retirar contratos (washout / cancelamento) ─────────────────────────────────
+// Só para quem vê (ctx.ve) e só na memória desta tela: a posição publicada não muda e os outros
+// usuários não veem. Cada contrato retirado sai de todos os meses e padrões em que aparece em
+// fisica_itens (mesma base da matriz). Lotes do estoque não entram: só compras e vendas.
+const ROT_TIPO_SIM = { c: "Compra", v: "Venda exportação", i: "Venda interna" };
+const chaveSim = (x) => `${x[3]}|${x[4]}`;
+function contratosSimulaveis(fi) {
+  const mapa = new Map();
+  for (const [esp, rotEsp] of [["arabica", "Arábica"], ["conilon", "Conilon"]]) {
+    const dados = fi?.[esp];
+    for (const x of dados?.itens ?? []) {
+      if (!ROT_TIPO_SIM[x[3]]) continue;
+      const k = chaveSim(x);
+      const c = mapa.get(k) ?? mapa.set(k, { k, tipo: x[3], chave: x[4], parceiro: x[5], esp: new Set(), padroes: new Set(), meses: new Set(), v: 0 }).get(k);
+      c.esp.add(rotEsp); c.padroes.add(x[0]); c.meses.add(dados.meses[x[2]]); c.v += x[6];
+    }
+  }
+  return [...mapa.values()].filter((c) => Math.abs(c.v) >= 0.005);
+}
+// fisica_itens sem os contratos retirados (para a vista por peneira e o drill-down)
+function fiSimulado(fi, sim) {
+  if (!sim?.size || !fi) return fi;
+  const tira = (d) => d && { ...d, itens: d.itens.filter((x) => !sim.has(chaveSim(x))) };
+  return { ...fi, arabica: tira(fi.arabica), conilon: tira(fi.conilon) };
+}
+// cópia da física com os fluxos da matriz por padrão já sem os contratos retirados
+function fisicaSimulada(f, fi, sim) {
+  if (!sim?.size || !fi) return f;
+  const clonar = (comp) => comp && { ...comp, q: Object.fromEntries(Object.entries(comp.q).map(([k, v]) =>
+    [k, Object.fromEntries(Object.entries(v).map(([c, arr]) => [c, Array.isArray(arr) ? [...arr] : arr]))])) };
+  const out = { ...f, componentes: clonar(f.componentes), conilon: clonar(f.conilon) };
+  for (const [esp, comp] of [["arabica", out.componentes], ["conilon", out.conilon]]) {
+    if (!comp) continue;
+    for (const x of fi[esp]?.itens ?? []) {
+      if (!sim.has(chaveSim(x))) continue;
+      const arr = comp.q[x[0]]?.[COMPONENTES_FIS[x[1]]];
+      if (arr && x[2] < arr.length) arr[x[2]] = (arr[x[2]] ?? 0) - x[6];
+    }
+  }
+  return out;
+}
+// efeito no total de cada espécie (todos os componentes, último mês) = − soma do que saiu
+function efeitoSimulacao(fi, sim) {
+  const ef = { arabica: 0, conilon: 0 };
+  for (const esp of Object.keys(ef)) for (const x of fi?.[esp]?.itens ?? []) if (sim.has(chaveSim(x))) ef[esp] -= x[6];
+  return ef;
+}
+const periodoSim = (c) => {
+  const ms = [...c.meses].sort();
+  return !ms.length ? "—" : ms.length === 1 || ms[0] === ms.at(-1) ? mesLongo(ms[0]) : `${mesLongo(ms[0])} a ${mesLongo(ms.at(-1))}`;
+};
+const fmtEfeito = (v) => `${v > 0.5 ? "+" : ""}${fmtN(Math.round(v))}`;
+function abrirSimulacao({ fi, sim, clientes, especie, aplicar }) {
+  const ordemTipo = Object.keys(ROT_TIPO_SIM);
+  const todos = contratosSimulaveis(fi).sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) ||String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
+  const espAtual = especie === "conilon" ? "Conilon" : "Arábica";
+  const linha = (c) => {
+    const cli = c.tipo === "v" ? clientes.get(c.chave) ?? "" : "";
+    const busca = [c.chave, c.parceiro, cli, ...c.padroes].join(" ").toLowerCase();
+    return `<tr data-busca="${esc(busca)}" data-tipo="${c.tipo}" data-esp="${esc([...c.esp].join(","))}" data-v="${c.v}" data-arab="${c.esp.has("Arábica") ? 1 : 0}">
+      <td><input type="checkbox" name="sim" value="${esc(c.k)}" aria-label="Retirar ${esc(c.chave)}"${sim.has(c.k) ? " checked" : ""}></td>
+      <td>${ROT_TIPO_SIM[c.tipo]}</td><td>${esc(c.chave)}</td><td style="white-space:normal;min-width:140px">${esc(c.parceiro ?? "—")}</td>
+      <td style="white-space:normal">${esc(cli || "—")}</td><td>${esc([...c.padroes].join(", "))}</td>
+      <td>${esc(periodoSim(c))}</td>${celNum(Math.abs(c.v))}${celNum(-c.v, { forte: true })}</tr>`;
+  };
+  modal({
+    titulo: "Simular: retirar contratos da posição",
+    largura: "modal-xl",
+    botao: "Simular",
+    corpo: `<div data-sem-traducao>
+      <p class="muted" style="margin:0 0 8px">Marque os contratos que sairiam (washout, cancelamento) e clique em <b>Simular</b>: a matriz mostra a posição sem eles.
+        É só na sua tela — a posição publicada não muda e dá para desfazer a qualquer momento.</p>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+        <input type="search" data-sim-busca placeholder="Contrato, contraparte, cliente final ou padrão" style="flex:1 1 260px;min-width:200px;width:auto;height:34px">
+        <select data-sim-tipo aria-label="Tipo" style="height:34px;width:auto"><option value="">Todos os tipos</option>${Object.entries(ROT_TIPO_SIM).map(([k, r]) => `<option value="${k}">${r}</option>`).join("")}</select>
+        <select data-sim-esp aria-label="Espécie" style="height:34px;width:auto"><option value="">Arábica e Conilon</option>${["Arábica", "Conilon"].map((e) => `<option${e === espAtual ? " selected" : ""}>${e}</option>`).join("")}</select>
+        <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-sim-so-marcados> Só os marcados</label>
+        <button type="button" class="btn btn-ghost" data-sim-limpar>Desmarcar todos</button>
+      </div>
+      <p data-sim-contador style="margin:0 0 8px"></p>
+      <div class="tabela-wrap" style="max-height:52vh;overflow:auto"><table class="tabela tabela-num">
+        <thead style="position:sticky;top:0;z-index:1;background:var(--card, #fff)"><tr><th></th><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Cliente final</th><th>Padrão</th><th>Período</th><th class="num">Sacas</th><th class="num">Efeito ao retirar</th></tr></thead>
+        <tbody>${todos.map(linha).join("")}</tbody>
+      </table></div>
+      <p class="muted" data-sim-vazio style="display:none">Nenhum contrato com esse filtro.</p>
+    </div>`,
+    onOpen(form) {
+      const busca = $("[data-sim-busca]", form), tipo = $("[data-sim-tipo]", form), esp = $("[data-sim-esp]", form), so = $("[data-sim-so-marcados]", form);
+      const linhas = $$("tbody tr", form);
+      const contar = () => {
+        const marc = linhas.filter((tr) => $("input", tr).checked);
+        const ef = { "Arábica": 0, "Conilon": 0 };
+        for (const tr of marc) ef[tr.dataset.esp.split(",")[0]] -= Number(tr.dataset.v);
+        $("[data-sim-contador]", form).innerHTML = marc.length
+          ? `<b>${fmtN(marc.length)} ${marc.length === 1 ? "contrato marcado" : "contratos marcados"}</b> · efeito no total: ${Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${e} <b>${fmtEfeito(v)}</b> sacas`).join(" · ") || "0 sacas"}`
+          : `<span class="muted">Nenhum contrato marcado${sim.size ? " — clicar em Simular assim desfaz a simulação" : ""}.</span>`;
+      };
+      const filtrar = () => {
+        const q = busca.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        let vis = 0;
+        for (const tr of linhas) {
+          const ok = q.every((p) => tr.dataset.busca.includes(p)) && (!tipo.value || tr.dataset.tipo === tipo.value)
+            && (!esp.value || tr.dataset.esp.split(",").includes(esp.value)) && (!so.checked || $("input", tr).checked);
+          tr.style.display = ok ? "" : "none";
+          if (ok) vis++;
+        }
+        $("[data-sim-vazio]", form).style.display = vis ? "none" : "";
+      };
+      busca.addEventListener("input", filtrar);
+      busca.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+      [tipo, esp, so].forEach((el) => el.addEventListener("change", filtrar));
+      form.addEventListener("change", (e) => { if (e.target.name === "sim") contar(); });
+      $("[data-sim-limpar]", form).addEventListener("click", () => { linhas.forEach((tr) => { $("input", tr).checked = false; }); contar(); filtrar(); });
+      filtrar(); contar();
+    },
+    onSubmit(form) {
+      aplicar(new Set($$('input[name="sim"]:checked', form).map((i) => i.value)));
+    },
+  });
+  $$(".modal").at(-1)?.classList.add("pos");
+}
+// faixa em cima da matriz enquanto a simulação está ligada
+function faixaSimulacao(fi, sim, clientes) {
+  if (!sim?.size || !fi) return "";
+  const lista = contratosSimulaveis(fi).filter((c) => sim.has(c.k));
+  const ef = efeitoSimulacao(fi, sim);
+  return `<section class="pos-card pos-adm" data-sem-traducao style="border-left:4px solid #c99a06;background:rgba(201,154,6,.08)">
+    <div class="pos-card-h pos-card-h-linha"><div><h2>${icon("alert")} Simulação ligada · ${fmtN(lista.length)} ${lista.length === 1 ? "contrato retirado" : "contratos retirados"}</h2>
+      <p class="muted">A matriz abaixo mostra a posição <b>sem</b> esses contratos. É só na sua tela: a posição publicada não muda e os outros usuários não veem.</p>
+      <p style="margin:4px 0 0">Efeito no total: Arábica <b>${fmtEfeito(ef.arabica)}</b> sacas · Conilon <b>${fmtEfeito(ef.conilon)}</b> sacas</p></div>
+      <div class="pos-acoes"><button type="button" class="btn" data-sim-editar>Editar contratos</button><button type="button" class="btn btn-primary" data-sim-desfazer>Desfazer simulação</button></div></div>
+    <details class="fut-hist"><summary class="pos-comp-h">Contratos retirados <span class="muted">· ${fmtN(lista.length)}</span></summary>
+      <div class="tabela-wrap"><table class="tabela tabela-num">
+        <thead><tr><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Cliente final</th><th>Padrão</th><th>Período</th><th class="num">Sacas</th><th class="num">Efeito</th></tr></thead>
+        <tbody>${lista.map((c) => `<tr><td>${ROT_TIPO_SIM[c.tipo]}</td><td>${esc(c.chave)}</td><td style="white-space:normal">${esc(c.parceiro ?? "—")}</td>
+          <td style="white-space:normal">${esc((c.tipo === "v" && clientes?.get(c.chave)) || "—")}</td><td>${esc([...c.padroes].join(", "))}</td><td>${esc(periodoSim(c))}</td>
+          ${celNum(Math.abs(c.v))}${celNum(-c.v, { forte: true })}</tr>`).join("")}</tbody>
+      </table></div></details>
+  </section>`;
+}
+
 async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor }) {
   if (!ctx?.api?.positionDetalhe) return;
   if (ctx.historico) { toast(tr("The contracts behind each number are only kept for the latest Position."), "erro"); return; }
@@ -1606,7 +1749,8 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
     const ligados = estado.comps.size ? COMPS_FISICA.map(([k]) => k).filter((k) => estado.comps.has(k)) : COMPS_FISICA.map(([k]) => k);
     const comps = new Set(ligados.map((k) => COMPONENTES_FIS.indexOf(k)));
     const qs = new Set(qualidades);
-    const itens = dados.itens.filter((x) => qs.has(x[0]) && x[2] <= i && comps.has(x[1]));
+    // com a simulação ligada, os contratos retirados não entram (a célula também está sem eles)
+    const itens = dados.itens.filter((x) => qs.has(x[0]) && x[2] <= i && comps.has(x[1]) && !estado.sim?.has(chaveSim(x)));
     // por componente; dentro dele, uma linha por contrato/lote (soma dos meses)
     const secoes = [0, 1, 2, 3].filter((c) => comps.has(c)).map((c) => {
       const porChave = new Map();
@@ -1631,7 +1775,8 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
     modal({
       titulo: `${rotulo} · ${mesLongo(mes)}`,
       largura: "modal-xl",
-      corpo: `<p><span>Accumulated position up to</span> <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> <span>bags</span></p>
+      corpo: `${estado.sim?.size ? `<p class="pos-nota pos-cmp-aviso" data-sem-traducao>${icon("alert")} <span>Simulação ligada: os ${fmtN(estado.sim.size)} contratos retirados não aparecem aqui.</span></p>` : ""}
+        <p><span>Accumulated position up to</span> <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> <span>bags</span></p>
         <div class="pos-alt-resumo">${secoes.map((s) => `<span>${esc(tr(ROT_COMP_FIS[s.c]))}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Click + to open each section.</span>` : ""}</div>
         ${barraSoMes(`Show only ${mesLongo(mes)}`, "Highlighted rows fall in this month; faded rows are from earlier months and count in the accumulated position.")}
         ${valor && Math.abs(Math.abs(total) - (Number(String(valor).replace(/[^\d]/g, "")) || 0)) > 1
@@ -1717,8 +1862,21 @@ async function painelFisica(alvo, carga, ctx) {
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
     // aba Por peneira: só admin e quem publica, e só na posição mais recente (a que guarda os contratos)
     vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico,
+    // simulação de retirar contratos: mesma regra (só na memória desta tela)
+    podeSimular: !!ctx.ve && !ctx.historico, sim: new Set(),
   };
-  let penBase = null, penErro = null, pen = null;
+  let penBase = null, penErro = null, pen = null, simFi = null, simClientes = null;
+  const abrirSim = async (ev) => {
+    const btn = ev?.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
+      const [fi, clientes] = await Promise.all([composicaoCache, carregarClientes(ctx)]);
+      if (!fi) throw new Error("Atualize a Position pelo Digisul para simular: os contratos de cada número só ficam guardados na posição mais recente.");
+      simFi = fi; simClientes = clientes;
+      abrirSimulacao({ fi, sim: estado.sim, clientes, especie: estado.especie, aplicar: (sel) => { estado.sim = sel; desenhar(); } });
+    } catch (e) { composicaoCache = null; toast(e.message, "erro"); } finally { if (btn?.isConnected) btn.disabled = false; }
+  };
   const carregarPeneiras = async () => {
     try {
       composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
@@ -1736,14 +1894,18 @@ async function painelFisica(alvo, carga, ctx) {
   // alertas, posição por mês e o que mudou: só admin e quem publica a Position (ctx.ve); os demais veem só a matriz
   const saldoAcima = ctx.historico || !ctx.ve ? [] : await ctx.api.positionDetalhe(["purchases", "intsales"]).then(saldoAcimaDoContrato).catch(() => []);
   const NOME_GRUPO_PT = { exportable: "Exportável", lowgrade: "Low Grade" };
+  let fTela = f; // a física na tela (com a simulação, sem os contratos retirados)
 
   const desenhar = () => {
     const b = f[grupo];
     const minMes = minimizados.has("fisicaMes");
-    pen = estado.vista === "peneira" ? { d: penBase ? dadosPeneira(penBase.fi, penBase.peneiras, estado) : null, erro: penErro } : null;
+    const simAtiva = estado.sim.size > 0 && !!simFi;
+    fTela = simAtiva ? fisicaSimulada(f, simFi, estado.sim) : f;
+    pen = estado.vista === "peneira" ? { d: penBase ? dadosPeneira(simAtiva ? fiSimulado(penBase.fi, estado.sim) : penBase.fi, penBase.peneiras, estado) : null, erro: penErro } : null;
     alvo.innerHTML = `
     ${ctx.ve ? blocoAlertas("alertasFisica", [alertaSaldoAcima(saldoAcima), alertaForaMatriz(f.fora, estado.especie)]) : ""}
-    ${matrizPorPadrao(f, estado, pen)}
+    ${simAtiva ? faixaSimulacao(simFi, estado.sim, simClientes) : ""}
+    ${matrizPorPadrao(fTela, estado, pen)}
     ${pen?.d ? legendaPeneiras(pen.d) : ""}
     ${ctx.ve ? `<section class="pos-card pos-adm" data-sem-traducao>
       <div class="pos-card-h pos-card-h-linha"><div><h2>Posição física por mês · ${NOME_GRUPO_PT[grupo]}</h2>
@@ -1790,7 +1952,10 @@ async function painelFisica(alvo, carga, ctx) {
         mes: mesesMatriz()[Number(td.dataset.i)], valor: td.textContent.trim() };
       if (pen?.d) { const d = pen.d; carregarClientes(ctx).then((cli) => abrirComposicaoPeneira(d, cel, cli)); } else abrirComposicao(ctx, estado, cel);
     }));
-    $("#pbiImagem", alvo)?.addEventListener("click", (ev) => salvarImagemFisica(ev.currentTarget, f, estado, carga, ctx));
+    $("#pbiImagem", alvo)?.addEventListener("click", (ev) => salvarImagemFisica(ev.currentTarget, fTela, estado, carga, ctx));
+    $("[data-sim-abrir]", alvo)?.addEventListener("click", abrirSim);
+    $("[data-sim-editar]", alvo)?.addEventListener("click", abrirSim);
+    $("[data-sim-desfazer]", alvo)?.addEventListener("click", () => { estado.sim = new Set(); desenhar(); toast("Simulação desfeita: a matriz voltou à posição publicada."); });
     $("#pbiDe", alvo)?.addEventListener("change", (e) => { estado.de = e.target.value; desenhar(); });
     $("#pbiAte", alvo)?.addEventListener("change", (e) => { estado.ate = e.target.value; desenhar(); });
     // − / + 1 mês: mexe no fim do período
@@ -1876,6 +2041,7 @@ async function salvarImagemFisica(botao, f, estado, carga, ctx) {
           <div style="font-size:19px;font-weight:700;color:${cor.brand}">Physical Position · accumulated net position by standard</div>
           <div style="font-size:12px;color:${cor.texto2}">Position as of ${esc(fmtData(carga.data_ref))} (${esc(fonte)}${carga.created_at ? `, ${esc(dataHoraBR(carga.created_at))}` : ""})
             · ${esc(formulaComps(base?.ligados ?? []))} · ${esc(periodo)} · all figures in 60 kg bags</div>
+          ${estado.sim?.size ? `<div style="margin-top:4px;font-size:12px;font-weight:700;color:#8a6a00">SIMULAÇÃO: sem ${estado.sim.size} ${estado.sim.size === 1 ? "contrato retirado" : "contratos retirados"} (não é a posição publicada)</div>` : ""}
         </div>
         <div style="display:inline-flex;gap:12px;font-size:12px;color:${cor.texto2}">${leg("long", "LONG")}${leg("short", "SHORT")}${leg("nil", "NIL")}</div>
       </div>
@@ -1886,7 +2052,7 @@ async function salvarImagemFisica(botao, f, estado, carga, ctx) {
     await document.fonts?.ready;
     const canvas = await capturar(caixa, { scale: 2, backgroundColor: "#f0f4f2", logging: false, useCORS: true });
     const a = document.createElement("a");
-    a.download = `Physical Position ${carga.data_ref ?? ""}.png`.replace(" .png", ".png");
+    a.download = `Physical Position ${carga.data_ref ?? ""}${estado.sim?.size ? " SIMULACAO" : ""}.png`.replace(" .png", ".png");
     a.href = canvas.toDataURL("image/png");
     a.click();
   } catch (e) {
