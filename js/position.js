@@ -258,20 +258,22 @@ export async function renderPosition(link, alvo, ctx) {
     alvo.innerHTML = `<div class="vazio">${icon("alert")}<h3>Position data is not available</h3><p>${esc(e.message)}</p></div>`;
     return;
   }
+  // historico: a tela mostra um dia que não é o mais recente (sem a composição dos números)
+  // congelada: a versão publicada já não é a que está no banco (o Digisul atualizou depois)
+  const congelada = !!carga?.publicada && (carga.id !== ultima?.id || carga.created_at !== ultima?.created_at);
+  // a versão publicada guarda uma cópia dos contratos (feita ao publicar): o detalhe vem de lá
+  const detalhePub = congelada && !!(await ctx.api.positionTemDetalhePub?.(fonte, carga.id).catch(() => false));
   // a mesma API, presa à fonte que está na tela
   const api = {
-    ...ctx.api, positionDetalhe: (tipos) => ctx.api.positionDetalhe(tipos, fonte),
+    ...ctx.api, positionDetalhe: (tipos) => (detalhePub ? ctx.api.positionDetalhePub(tipos, fonte, carga.id) : ctx.api.positionDetalhe(tipos, fonte)),
     // usuários: a evolução vai só até o dia publicado (com os números congelados dele)
     positionHistorico: () => ctx.api.positionHistorico(fonte).then((h) => (!publicada || ctx.ve ? h
       : h.filter((x) => x.data_ref < publicada.data_ref).concat(publicada.resumo?.kpis ? [{ id: publicada.id, data_ref: publicada.data_ref, kpis: publicada.resumo.kpis }] : []))),
     // dados que só existem pela API (logística), qualquer que seja a fonte na tela
     positionDetalheApi: (tipos) => ctx.api.positionDetalhe(tipos, "api"),
   };
-  // historico: a tela mostra um dia que não é o mais recente (sem a composição dos números)
-  // congelada: a versão publicada já não é a que está no banco (o Digisul atualizou depois)
-  const congelada = !!carga?.publicada && (carga.id !== ultima?.id || carga.created_at !== ultima?.created_at);
   const c = { ...ctx, api, fonte, oficial, datas, soPlanilha, soDigisul, publicada, ultima,
-    historico: !!carga && datas.length > 0 && (carga.data_ref !== datas[0] || congelada) };
+    historico: !!carga && datas.length > 0 && (congelada ? !detalhePub : carga.data_ref !== datas[0]) };
   const topo = barraTopo(carga, c);
   if (!carga) {
     alvo.innerHTML = `<div class="pos">${topo}<div class="vazio">${icon("chart")}<h3>${fonte === "api" ? "No Digisul update yet" : "No Position uploaded yet"}</h3>

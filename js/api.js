@@ -345,6 +345,19 @@ async function criarApiSupabase() {
       if (!data.length) throw new Error("No data available — you may not have access, or the Position needs to be uploaded again.");
       return Object.fromEntries(data.map((r) => [r.tipo, r.linhas]));
     },
+    // contratos da versão publicada (copiados ao publicar o dia; a tabela acima só guarda os da mais recente)
+    async positionDetalhePub(tipos, fonte, carga_id) {
+      const { data, error } = await sb.from("bi_position_detalhe_pub").select("tipo, linhas")
+        .eq("fonte", fonte).eq("carga_id", carga_id).in("tipo", tipos);
+      if (error) throw new Error(erroPosition(error.message));
+      if (!data.length) throw new Error("No data available — you may not have access, or the Position needs to be published again.");
+      return Object.fromEntries(data.map((r) => [r.tipo, r.linhas]));
+    },
+    // a versão publicada ainda tem os contratos guardados? (false também se a tabela não existe)
+    async positionTemDetalhePub(fonte, carga_id) {
+      const { data, error } = await sb.from("bi_position_detalhe_pub").select("tipo").eq("fonte", fonte).eq("carga_id", carga_id).limit(1);
+      return !error && data.length > 0;
+    },
     // qual fonte os painéis mostram (configurada pelo ADM)
     async positionFonte() {
       const { data, error } = await sb.from("bi_config").select("valor").eq("chave", "position_fonte").maybeSingle();
