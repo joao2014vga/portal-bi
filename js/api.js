@@ -358,6 +358,24 @@ async function criarApiSupabase() {
       const { data, error } = await sb.from("bi_position_detalhe_pub").select("tipo").eq("fonte", fonte).eq("carga_id", carga_id).limit(1);
       return !error && data.length > 0;
     },
+    // simulações salvas da Physical (retirar contratos); só o admin (RLS)
+    async positionSimulacoes() {
+      const { data, error } = await sb.from("bi_position_simulacoes").select("id, nome, contratos, updated_at").order("nome");
+      if (error) throw new Error(erroPosition(error.message));
+      return data;
+    },
+    async salvarPositionSimulacao({ id = null, nome, contratos }) {
+      const linha = { nome, contratos, updated_at: new Date().toISOString() };
+      const { data, error } = id
+        ? await sb.from("bi_position_simulacoes").update(linha).eq("id", id).select("id, nome, contratos, updated_at").single()
+        : await sb.from("bi_position_simulacoes").insert(linha).select("id, nome, contratos, updated_at").single();
+      if (error) throw new Error(erroPosition(error.message));
+      return data;
+    },
+    async apagarPositionSimulacao(id) {
+      const { error } = await sb.from("bi_position_simulacoes").delete().eq("id", id);
+      if (error) throw new Error(erroPosition(error.message));
+    },
     // qual fonte os painéis mostram (configurada pelo ADM)
     async positionFonte() {
       const { data, error } = await sb.from("bi_config").select("valor").eq("chave", "position_fonte").maybeSingle();

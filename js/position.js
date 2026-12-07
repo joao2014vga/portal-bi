@@ -1546,8 +1546,14 @@ function matrizPorPadrao(f, estado, pen = null) {
         <button type="button" class="btn btn-ghost" data-meses="-1" ${de === ate ? "disabled" : ""}>− 1 month</button>
         <button type="button" class="btn btn-ghost" data-meses="1" ${ate === ym.at(-1) ? "disabled" : ""}>+ 1 month</button>
       </span>
-      ${estado.podeSimular ? `<button type="button" class="btn${estado.sim?.size ? " btn-primary" : ""}" data-sim-abrir data-sem-traducao style="height:34px;padding:0 12px;margin-left:auto"
-        title="Ver como fica a posição sem alguns contratos (washout, cancelamento)">${icon("search")}<span>${estado.sim?.size ? `Simulação (${estado.sim.size})` : "Simular"}</span></button>` : ""}
+      ${estado.podeSimular ? `<span data-sem-traducao style="margin-left:auto;display:inline-flex;gap:6px;align-items:center">
+        ${estado.simSalvas?.length ? `<select data-sim-escolher aria-label="Simulação salva" title="Ligar uma simulação salva ou voltar à posição original" style="height:34px;width:auto;max-width:280px">
+          <option value="">Posição original</option>
+          ${estado.sim?.size && !estado.simSalva ? `<option value="nao-salva" selected>Simulação não salva (${estado.sim.size})</option>` : ""}
+          ${estado.simSalvas.map((s) => `<option value="${s.id}"${estado.sim?.size && estado.simSalva?.id === s.id ? " selected" : ""}>${esc(s.nome)}</option>`).join("")}
+        </select>` : ""}
+        <button type="button" class="btn${estado.sim?.size ? " btn-primary" : ""}" data-sim-abrir style="height:34px;padding:0 12px"
+        title="Ver como fica a posição sem alguns contratos (washout, cancelamento)">${icon("search")}<span>${estado.sim?.size ? `Simulação (${estado.sim.size})` : "Simular"}</span></button></span>` : ""}
       ${porPeneira ? "" : `<button type="button" class="btn" id="pbiImagem" style="height:34px;padding:0 12px;${estado.podeSimular ? "" : "margin-left:auto"}"
         title="Download Arabica (top) and Conilon (bottom) as one image, with the filters on screen">${icon("image")}<span>Save image</span></button>`}
     </div>
@@ -1647,35 +1653,75 @@ const periodoSim = (c) => {
   return !ms.length ? "—" : ms.length === 1 || ms[0] === ms.at(-1) ? mesLongo(ms[0]) : `${mesLongo(ms[0])} a ${mesLongo(ms.at(-1))}`;
 };
 const fmtEfeito = (v) => `${v > 0.5 ? "+" : ""}${fmtN(Math.round(v))}`;
-function abrirSimulacao({ fi, sim, clientes, especie, aplicar }) {
+// retrato de um contrato para guardar na simulação salva (como estava ao salvar)
+const retratoSim = (c) => ({ k: c.k, tipo: c.tipo, chave: c.chave, parceiro: c.parceiro ?? null, padroes: [...c.padroes], sacas: Math.round(Math.abs(c.v)), v: Math.round(c.v) });
+// uma simulação salva aplicada à posição de hoje: os contratos que ainda estão em aberto entram;
+// os que saíram (entregues, washout, cancelados no Digisul) ficam de fora, só para mostrar
+function separarSalva(salva, fi) {
+  const abertos = new Set(contratosSimulaveis(fi).map((c) => c.k));
+  const contratos = salva?.contratos ?? [];
+  return { sel: new Set(contratos.map((c) => c.k).filter((k) => abertos.has(k))), ausentes: contratos.filter((c) => !abertos.has(c.k)) };
+}
+const MSG_AUSENTE = "Não está mais em aberto na posição (entregue, washout ou cancelado no Digisul): fica fora da simulação.";
+function tabelaAusentes(ausentes) {
+  if (!ausentes?.length) return "";
+  return `<details class="fut-hist" style="opacity:.6"><summary class="pos-comp-h">Fora da simulação · ${fmtN(ausentes.length)} ${ausentes.length === 1 ? "contrato não está" : "contratos não estão"} mais em aberto</summary>
+    <p class="muted" style="margin:4px 0">${MSG_AUSENTE}</p>
+    <div class="tabela-wrap"><table class="tabela tabela-num">
+      <thead><tr><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Padrão</th><th class="num">Sacas ao salvar</th><th>Situação</th></tr></thead>
+      <tbody>${ausentes.map((c) => `<tr><td>${ROT_TIPO_SIM[c.tipo] ?? c.tipo}</td><td style="text-decoration:line-through">${esc(c.chave)}</td><td style="white-space:normal">${esc(c.parceiro ?? "—")}</td>
+        <td>${esc((c.padroes ?? []).join(", "))}</td>${celNum(c.sacas)}<td><span class="tag">Já não está em aberto</span></td></tr>`).join("")}</tbody>
+    </table></div></details>`;
+}
+// janela da simulação: escolher contratos, salvar com nome, carregar uma salva, nova, apagar
+function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, salvar, apagar, aplicar }) {
+  let salvas = [...salvasIni];
   const ordemTipo = Object.keys(ROT_TIPO_SIM);
-  const todos = contratosSimulaveis(fi).sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) ||String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
+  const todos = contratosSimulaveis(fi).sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) || String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
+  const porK = new Map(todos.map((c) => [c.k, c]));
   const espAtual = especie === "conilon" ? "Conilon" : "Arábica";
   const linha = (c) => {
     const cli = c.tipo === "v" ? clientes.get(c.chave) ?? "" : "";
     const busca = [c.chave, c.parceiro, cli, ...c.padroes].join(" ").toLowerCase();
-    return `<tr data-busca="${esc(busca)}" data-tipo="${c.tipo}" data-esp="${esc([...c.esp].join(","))}" data-v="${c.v}" data-arab="${c.esp.has("Arábica") ? 1 : 0}">
+    return `<tr data-busca="${esc(busca)}" data-tipo="${c.tipo}" data-esp="${esc([...c.esp].join(","))}" data-v="${c.v}">
       <td><input type="checkbox" name="sim" value="${esc(c.k)}" aria-label="Retirar ${esc(c.chave)}"${sim.has(c.k) ? " checked" : ""}></td>
       <td>${ROT_TIPO_SIM[c.tipo]}</td><td>${esc(c.chave)}</td><td style="white-space:normal;min-width:140px">${esc(c.parceiro ?? "—")}</td>
       <td style="white-space:normal">${esc(cli || "—")}</td><td>${esc([...c.padroes].join(", "))}</td>
       <td>${esc(periodoSim(c))}</td>${celNum(Math.abs(c.v))}${celNum(-c.v, { forte: true })}</tr>`;
   };
+  const opcoes = (id) => `<option value="">— Nova simulação —</option>${salvas.map((s) => `<option value="${s.id}"${s.id === id ? " selected" : ""}>${esc(s.nome)} (${fmtN(s.contratos?.length ?? 0)})</option>`).join("")}`;
+  let carregada = atual ?? null; // simulação salva carregada na janela
   modal({
     titulo: "Simular: retirar contratos da posição",
     largura: "modal-xl",
     botao: "Simular",
     corpo: `<div data-sem-traducao>
-      <p class="muted" style="margin:0 0 8px">Marque os contratos que sairiam (washout, cancelamento) e clique em <b>Simular</b>: a matriz mostra a posição sem eles.
-        É só na sua tela — a posição publicada não muda e dá para desfazer a qualquer momento.</p>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;padding:8px 10px;border:1px solid var(--borda, #dde8e2);border-radius:8px">
+        <label style="display:inline-flex;align-items:center;gap:6px"><b>Simulação</b>
+          <select data-sim-salva aria-label="Simulação salva" style="height:34px;width:auto;max-width:260px">${opcoes(carregada?.id)}</select></label>
+        <button type="button" class="btn btn-ghost" data-sim-nova>Nova simulação</button>
+        <button type="button" class="btn btn-ghost" data-sim-apagar${carregada ? "" : " disabled"}>Apagar</button>
+        <span style="flex:1"></span>
+        <input type="text" data-sim-nome aria-label="Nome da simulação" placeholder="Nome para salvar" value="${esc(carregada?.nome ?? "")}" style="flex:1 1 160px;min-width:140px;width:auto;height:34px">
+        <button type="button" class="btn" data-sim-salvar>Salvar</button>
+      </div>
+      <div data-sim-ausentes></div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0">
         <input type="search" data-sim-busca placeholder="Contrato, contraparte, cliente final ou padrão" style="flex:1 1 260px;min-width:200px;width:auto;height:34px">
         <select data-sim-tipo aria-label="Tipo" style="height:34px;width:auto"><option value="">Todos os tipos</option>${Object.entries(ROT_TIPO_SIM).map(([k, r]) => `<option value="${k}">${r}</option>`).join("")}</select>
         <select data-sim-esp aria-label="Espécie" style="height:34px;width:auto"><option value="">Arábica e Conilon</option>${["Arábica", "Conilon"].map((e) => `<option${e === espAtual ? " selected" : ""}>${e}</option>`).join("")}</select>
         <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-sim-so-marcados> Só os marcados</label>
         <button type="button" class="btn btn-ghost" data-sim-limpar>Desmarcar todos</button>
       </div>
+      <details style="margin:0 0 8px"><summary class="muted" style="cursor:pointer">Colar uma lista de contratos</summary>
+        <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:6px">
+          <textarea data-sim-colar rows="3" placeholder="Cole aqui números de contrato (de uma planilha, e-mail ou da lista de contratos retirados)" style="flex:1 1 400px;min-width:240px"></textarea>
+          <button type="button" class="btn" data-sim-marcar-colados>Marcar</button>
+        </div>
+        <p class="muted" data-sim-colar-res style="margin:4px 0 0"></p>
+      </details>
       <p data-sim-contador style="margin:0 0 8px"></p>
-      <div class="tabela-wrap" style="max-height:52vh;overflow:auto"><table class="tabela tabela-num">
+      <div class="tabela-wrap" style="max-height:48vh;overflow:auto"><table class="tabela tabela-num">
         <thead style="position:sticky;top:0;z-index:1;background:var(--card, #fff)"><tr><th></th><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Cliente final</th><th>Padrão</th><th>Período</th><th class="num">Sacas</th><th class="num">Efeito ao retirar</th></tr></thead>
         <tbody>${todos.map(linha).join("")}</tbody>
       </table></div>
@@ -1683,49 +1729,114 @@ function abrirSimulacao({ fi, sim, clientes, especie, aplicar }) {
     </div>`,
     onOpen(form) {
       const busca = $("[data-sim-busca]", form), tipo = $("[data-sim-tipo]", form), esp = $("[data-sim-esp]", form), so = $("[data-sim-so-marcados]", form);
+      const selSalva = $("[data-sim-salva]", form), nome = $("[data-sim-nome]", form), btApagar = $("[data-sim-apagar]", form);
       const linhas = $$("tbody tr", form);
+      const caixa = (tr) => $("input", tr);
+      const marcados = () => new Set(linhas.filter((tr) => caixa(tr).checked).map((tr) => caixa(tr).value));
       const contar = () => {
-        const marc = linhas.filter((tr) => $("input", tr).checked);
+        const marc = linhas.filter((tr) => caixa(tr).checked);
         const ef = { "Arábica": 0, "Conilon": 0 };
         for (const tr of marc) ef[tr.dataset.esp.split(",")[0]] -= Number(tr.dataset.v);
         $("[data-sim-contador]", form).innerHTML = marc.length
           ? `<b>${fmtN(marc.length)} ${marc.length === 1 ? "contrato marcado" : "contratos marcados"}</b> · efeito no total: ${Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${e} <b>${fmtEfeito(v)}</b> sacas`).join(" · ") || "0 sacas"}`
-          : `<span class="muted">Nenhum contrato marcado${sim.size ? " — clicar em Simular assim desfaz a simulação" : ""}.</span>`;
+          : `<span class="muted">Nenhum contrato marcado${sim.size ? " — clicar em Simular assim volta à posição original" : ""}.</span>`;
       };
       const filtrar = () => {
         const q = busca.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
         let vis = 0;
         for (const tr of linhas) {
           const ok = q.every((p) => tr.dataset.busca.includes(p)) && (!tipo.value || tr.dataset.tipo === tipo.value)
-            && (!esp.value || tr.dataset.esp.split(",").includes(esp.value)) && (!so.checked || $("input", tr).checked);
+            && (!esp.value || tr.dataset.esp.split(",").includes(esp.value)) && (!so.checked || caixa(tr).checked);
           tr.style.display = ok ? "" : "none";
           if (ok) vis++;
         }
         $("[data-sim-vazio]", form).style.display = vis ? "none" : "";
       };
+      const marcar = (sel) => { linhas.forEach((tr) => { caixa(tr).checked = sel.has(caixa(tr).value); }); contar(); filtrar(); };
+      const mostrarAusentes = (aus) => { $("[data-sim-ausentes]", form).innerHTML = tabelaAusentes(aus); };
+      const carregar = (s) => {
+        carregada = s ?? null;
+        selSalva.innerHTML = opcoes(carregada?.id);
+        nome.value = carregada?.nome ?? "";
+        btApagar.disabled = !carregada;
+        const { sel, ausentes } = separarSalva(carregada, fi);
+        mostrarAusentes(ausentes);
+        // uma salva mostra só os dela marcados; "nova" começa vazia
+        so.checked = !!carregada && sel.size > 0;
+        marcar(sel);
+      };
+      mostrarAusentes(carregada ? separarSalva(carregada, fi).ausentes : []);
+      selSalva.addEventListener("change", () => carregar(salvas.find((s) => String(s.id) === selSalva.value)));
+      $("[data-sim-nova]", form).addEventListener("click", () => carregar(null));
+      btApagar.addEventListener("click", async () => {
+        if (!carregada || !confirm(`Apagar a simulação "${carregada.nome}"? Não dá para desfazer.`)) return;
+        try { await apagar(carregada); salvas = salvas.filter((x) => x.id !== carregada.id); carregar(null); toast("Simulação apagada."); } catch (e) { toast(e.message, "erro"); }
+      });
+      $("[data-sim-salvar]", form).addEventListener("click", async (ev) => {
+        const n = nome.value.trim();
+        if (!n) { nome.focus(); toast("Dê um nome para a simulação.", "erro"); return; }
+        const sel = marcados();
+        if (!sel.size) { toast("Marque pelo menos um contrato para salvar.", "erro"); return; }
+        // mesmo nome de outra salva: atualiza aquela (depois de confirmar)
+        const mesmoNome = salvas.find((s) => s.nome.trim().toLowerCase() === n.toLowerCase());
+        let id = carregada && carregada.nome.trim().toLowerCase() === n.toLowerCase() ? carregada.id : null;
+        if (!id && mesmoNome) {
+          if (!confirm(`Já existe a simulação "${mesmoNome.nome}". Substituir pelos contratos marcados agora?`)) return;
+          id = mesmoNome.id;
+        }
+        // guarda os marcados e mantém os que já tinham saído da posição (aparecem esmaecidos)
+        const ausentes = id ? separarSalva(salvas.find((s) => s.id === id), fi).ausentes : [];
+        const contratos = [...[...sel].map((k) => retratoSim(porK.get(k))), ...ausentes];
+        const bt = ev.currentTarget;
+        bt.disabled = true;
+        try {
+          const s = await salvar({ id, nome: n, contratos });
+          salvas = [...salvas.filter((x) => x.id !== s.id), s].sort((a, b) => a.nome.localeCompare(b.nome));
+          carregada = s;
+          selSalva.innerHTML = opcoes(s.id);
+          btApagar.disabled = false;
+          toast(`Simulação "${s.nome}" salva com ${fmtN(sel.size)} ${sel.size === 1 ? "contrato" : "contratos"}.`);
+        } catch (e) { toast(e.message, "erro"); } finally { bt.disabled = false; }
+      });
+      // colar números de contrato: marca os que estão em aberto
+      $("[data-sim-marcar-colados]", form).addEventListener("click", () => {
+        const texto = $("[data-sim-colar]", form).value.toUpperCase();
+        const fichas = new Set(texto.split(/[\s,;|]+/).map((t) => t.trim()).filter(Boolean));
+        let n = 0;
+        for (const tr of linhas) {
+          const c = porK.get(caixa(tr).value);
+          if (c && fichas.has(String(c.chave).toUpperCase()) && !caixa(tr).checked) { caixa(tr).checked = true; n++; }
+        }
+        $("[data-sim-colar-res]", form).textContent = n ? `${fmtN(n)} ${n === 1 ? "contrato marcado" : "contratos marcados"}.` : "Nenhum contrato em aberto encontrado nesse texto.";
+        contar(); filtrar();
+      });
       busca.addEventListener("input", filtrar);
-      busca.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+      [busca, nome].forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); }));
       [tipo, esp, so].forEach((el) => el.addEventListener("change", filtrar));
       form.addEventListener("change", (e) => { if (e.target.name === "sim") contar(); });
-      $("[data-sim-limpar]", form).addEventListener("click", () => { linhas.forEach((tr) => { $("input", tr).checked = false; }); contar(); filtrar(); });
+      $("[data-sim-limpar]", form).addEventListener("click", () => marcar(new Set()));
       filtrar(); contar();
     },
     onSubmit(form) {
-      aplicar(new Set($$('input[name="sim"]:checked', form).map((i) => i.value)));
+      const sel = new Set($$('input[name="sim"]:checked', form).map((i) => i.value));
+      aplicar(sel, sel.size ? carregada : null);
     },
   });
   $$(".modal").at(-1)?.classList.add("pos");
 }
 // faixa em cima da matriz enquanto a simulação está ligada
-function faixaSimulacao(fi, sim, clientes) {
+function faixaSimulacao(fi, sim, clientes, salva) {
   if (!sim?.size || !fi) return "";
   const lista = contratosSimulaveis(fi).filter((c) => sim.has(c.k));
   const ef = efeitoSimulacao(fi, sim);
+  const { sel, ausentes } = salva ? separarSalva(salva, fi) : { sel: null, ausentes: [] };
+  const alterada = !!sel && (sel.size !== sim.size || [...sim].some((k) => !sel.has(k)));
   return `<section class="pos-card pos-adm" data-sem-traducao style="border-left:4px solid #c99a06;background:rgba(201,154,6,.08)">
-    <div class="pos-card-h pos-card-h-linha"><div><h2>${icon("alert")} Simulação ligada · ${fmtN(lista.length)} ${lista.length === 1 ? "contrato retirado" : "contratos retirados"}</h2>
+    <div class="pos-card-h pos-card-h-linha"><div><h2>${icon("alert")} ${salva ? `Simulação: ${esc(salva.nome)}` : "Simulação não salva"} · ${fmtN(lista.length)} ${lista.length === 1 ? "contrato retirado" : "contratos retirados"}
+        ${alterada ? `<span class="tag" style="margin-left:6px">alterada, não salva</span>` : ""}</h2>
       <p class="muted">A matriz abaixo mostra a posição <b>sem</b> esses contratos. É só na sua tela: a posição publicada não muda e os outros usuários não veem.</p>
       <p style="margin:4px 0 0">Efeito no total: Arábica <b>${fmtEfeito(ef.arabica)}</b> sacas · Conilon <b>${fmtEfeito(ef.conilon)}</b> sacas</p></div>
-      <div class="pos-acoes"><button type="button" class="btn" data-sim-editar>Editar contratos</button><button type="button" class="btn btn-primary" data-sim-desfazer>Desfazer simulação</button></div></div>
+      <div class="pos-acoes"><button type="button" class="btn" data-sim-editar>${salva ? "Editar / salvar" : "Editar / salvar com nome"}</button><button type="button" class="btn btn-primary" data-sim-desfazer>Desfazer (posição original)</button></div></div>
     <details class="fut-hist"><summary class="pos-comp-h">Contratos retirados <span class="muted">· ${fmtN(lista.length)}</span></summary>
       <div class="tabela-wrap"><table class="tabela tabela-num">
         <thead><tr><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Cliente final</th><th>Padrão</th><th>Período</th><th class="num">Sacas</th><th class="num">Efeito</th></tr></thead>
@@ -1733,6 +1844,7 @@ function faixaSimulacao(fi, sim, clientes) {
           <td style="white-space:normal">${esc((c.tipo === "v" && clientes?.get(c.chave)) || "—")}</td><td>${esc([...c.padroes].join(", "))}</td><td>${esc(periodoSim(c))}</td>
           ${celNum(Math.abs(c.v))}${celNum(-c.v, { forte: true })}</tr>`).join("")}</tbody>
       </table></div></details>
+    ${tabelaAusentes(ausentes)}
   </section>`;
 }
 
@@ -1866,19 +1978,59 @@ async function painelFisica(alvo, carga, ctx) {
     vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico,
     // simulação de retirar contratos: só o admin (só na memória desta tela)
     podeSimular: !!ctx.admin && !ctx.historico, sim: new Set(),
+    // simulações salvas (banco, só admin) e a que está ligada (null = não salva)
+    simSalvas: [], simSalva: null,
   };
   let penBase = null, penErro = null, pen = null, simFi = null, simClientes = null;
+  // contratos de cada número + clientes finais (uma vez por tela)
+  const prepararSim = async () => {
+    composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
+    const [fi, clientes] = await Promise.all([composicaoCache, carregarClientes(ctx)]);
+    if (!fi) throw new Error("Atualize a Position pelo Digisul para simular: os contratos de cada número só ficam guardados na posição mais recente.");
+    simFi = fi; simClientes = clientes;
+  };
+  const ligarSim = (sel, salva) => { estado.sim = sel; estado.simSalva = sel.size ? salva ?? null : null; desenhar(); };
   const abrirSim = async (ev) => {
     const btn = ev?.currentTarget;
     if (btn) btn.disabled = true;
     try {
-      composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
-      const [fi, clientes] = await Promise.all([composicaoCache, carregarClientes(ctx)]);
-      if (!fi) throw new Error("Atualize a Position pelo Digisul para simular: os contratos de cada número só ficam guardados na posição mais recente.");
-      simFi = fi; simClientes = clientes;
-      abrirSimulacao({ fi, sim: estado.sim, clientes, especie: estado.especie, aplicar: (sel) => { estado.sim = sel; desenhar(); } });
+      await prepararSim();
+      abrirSimulacao({
+        fi: simFi, sim: estado.sim, clientes: simClientes, especie: estado.especie, salvas: estado.simSalvas, atual: estado.simSalva,
+        salvar: async (dados) => {
+          const s = await ctx.api.salvarPositionSimulacao(dados);
+          estado.simSalvas = [...estado.simSalvas.filter((x) => x.id !== s.id), s].sort((a, b) => a.nome.localeCompare(b.nome));
+          if (estado.simSalva?.id === s.id) estado.simSalva = s;
+          desenhar();
+          return s;
+        },
+        apagar: async (s) => {
+          await ctx.api.apagarPositionSimulacao(s.id);
+          estado.simSalvas = estado.simSalvas.filter((x) => x.id !== s.id);
+          if (estado.simSalva?.id === s.id) estado.simSalva = null;
+          desenhar();
+        },
+        aplicar: ligarSim,
+      });
     } catch (e) { composicaoCache = null; toast(e.message, "erro"); } finally { if (btn?.isConnected) btn.disabled = false; }
   };
+  // seletor da barra: liga uma salva (com os contratos que ainda estão em aberto) ou volta à original
+  const escolherSim = async (valor) => {
+    if (!valor) { ligarSim(new Set(), null); return; }
+    if (valor === "nao-salva") return;
+    const s = estado.simSalvas.find((x) => String(x.id) === valor);
+    if (!s) return;
+    try {
+      await prepararSim();
+      const { sel, ausentes } = separarSalva(s, simFi);
+      if (!sel.size) { toast(`Nenhum contrato de "${s.nome}" está mais em aberto na posição.`, "erro"); desenhar(); return; }
+      ligarSim(sel, s);
+      if (ausentes.length) toast(`${fmtN(ausentes.length)} ${ausentes.length === 1 ? "contrato não está" : "contratos não estão"} mais em aberto e ${ausentes.length === 1 ? "ficou" : "ficaram"} fora da simulação.`);
+    } catch (e) { composicaoCache = null; toast(e.message, "erro"); desenhar(); }
+  };
+  if (estado.podeSimular && ctx.api.positionSimulacoes) {
+    ctx.api.positionSimulacoes().then((l) => { estado.simSalvas = l ?? []; if (l?.length && alvo.isConnected) desenhar(); }).catch(() => {});
+  }
   const carregarPeneiras = async () => {
     try {
       composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
@@ -1906,7 +2058,7 @@ async function painelFisica(alvo, carga, ctx) {
     pen = estado.vista === "peneira" ? { d: penBase ? dadosPeneira(simAtiva ? fiSimulado(penBase.fi, estado.sim) : penBase.fi, penBase.peneiras, estado) : null, erro: penErro } : null;
     alvo.innerHTML = `
     ${ctx.ve ? blocoAlertas("alertasFisica", [alertaSaldoAcima(saldoAcima), alertaForaMatriz(f.fora, estado.especie)]) : ""}
-    ${simAtiva ? faixaSimulacao(simFi, estado.sim, simClientes) : ""}
+    ${simAtiva ? faixaSimulacao(simFi, estado.sim, simClientes, estado.simSalva) : ""}
     ${matrizPorPadrao(fTela, estado, pen)}
     ${pen?.d ? legendaPeneiras(pen.d) : ""}
     ${ctx.ve ? `<section class="pos-card pos-adm" data-sem-traducao>
@@ -1957,7 +2109,12 @@ async function painelFisica(alvo, carga, ctx) {
     $("#pbiImagem", alvo)?.addEventListener("click", (ev) => salvarImagemFisica(ev.currentTarget, fTela, estado, carga, ctx));
     $("[data-sim-abrir]", alvo)?.addEventListener("click", abrirSim);
     $("[data-sim-editar]", alvo)?.addEventListener("click", abrirSim);
-    $("[data-sim-desfazer]", alvo)?.addEventListener("click", () => { estado.sim = new Set(); desenhar(); toast("Simulação desfeita: a matriz voltou à posição publicada."); });
+    $("[data-sim-desfazer]", alvo)?.addEventListener("click", () => {
+      const salva = estado.simSalva;
+      ligarSim(new Set(), null);
+      toast(salva ? `Posição original. "${salva.nome}" continua salva: escolha no seletor para ligar de novo.` : "Posição original.");
+    });
+    $("[data-sim-escolher]", alvo)?.addEventListener("change", (e) => escolherSim(e.target.value));
     $("#pbiDe", alvo)?.addEventListener("change", (e) => { estado.de = e.target.value; desenhar(); });
     $("#pbiAte", alvo)?.addEventListener("change", (e) => { estado.ate = e.target.value; desenhar(); });
     // − / + 1 mês: mexe no fim do período
