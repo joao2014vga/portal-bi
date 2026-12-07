@@ -1864,8 +1864,8 @@ async function painelFisica(alvo, carga, ctx) {
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
     // aba Por peneira: só admin e quem publica, e só na posição mais recente (a que guarda os contratos)
     vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico,
-    // simulação de retirar contratos: mesma regra (só na memória desta tela)
-    podeSimular: !!ctx.ve && !ctx.historico, sim: new Set(),
+    // simulação de retirar contratos: só o admin (só na memória desta tela)
+    podeSimular: !!ctx.admin && !ctx.historico, sim: new Set(),
   };
   let penBase = null, penErro = null, pen = null, simFi = null, simClientes = null;
   const abrirSim = async (ev) => {
