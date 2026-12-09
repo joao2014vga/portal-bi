@@ -1410,8 +1410,12 @@ function dadosPeneira(fi, peneiras, estado) {
   const comps = new Set(ligados.map((k) => COMPONENTES_FIS.indexOf(k)));
   const meses = dados.meses;
   const fluxo = {}, grupoDe = {}, regraDe = {}, porCol = {}, ajustados = new Map();
+  // filtro de padrão (BC): os padrões que existem na espécie; um que não existe aqui vale como "todos"
+  const padroes = [...new Set(dados.itens.map((x) => x[0]))].sort((a, b) => String(a).localeCompare(String(b), "en", { numeric: true }));
+  const padrao = padroes.includes(estado.padraoPen) ? estado.padraoPen : "";
   for (const x of dados.itens) {
     if (!comps.has(x[1])) continue;
+    if (padrao && x[0] !== padrao) continue;
     const bruto = peneiras[x[3]]?.get(x[4]) ?? null;
     for (const p of partesPeneira(bruto)) {
       const col = p.nome;
@@ -1433,7 +1437,7 @@ function dadosPeneira(fi, peneiras, estado) {
   let de = estado.de && ym.includes(estado.de) ? estado.de : ym.find((m) => m >= estado.mesRef) ?? ym[0];
   let ate = estado.ate && ym.includes(estado.ate) ? estado.ate : ym.at(-1);
   if (de > ate) [de, ate] = [ate, de];
-  return { conilon: estado.especie === "conilon", comp: true, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate, porCol, grupoDe, regraDe, ajustados };
+  return { conilon: estado.especie === "conilon", comp: true, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate, porCol, grupoDe, regraDe, ajustados, padroes, padrao };
 }
 // legenda: que peneiras entraram em cada grupo (e as regras), para conferir e mudar rápido
 function legendaPeneiras(d) {
@@ -1533,13 +1537,15 @@ function matrizPorPadrao(f, estado, pen = null) {
 
   return `<section class="pos-card pbi-fisica">
     <div class="pbi-topo">
-      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
+      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && d.padrao ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">só ${esc(d.padrao)}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
       <div class="pbi-seg" role="group" aria-label="Components">${COMPS_FISICA.map(([k, rot]) =>
         `<button type="button" data-comp="${k}" class="${estado.comps.has(k) ? "on" : ""}" aria-pressed="${estado.comps.has(k)}" ${comp ? "" : "disabled"}>${esc(tr(rot).toUpperCase())}</button>`).join("")}</div>
       <div class="pbi-legenda"><span><i class="long"></i>LONG</span><span><i class="short"></i>SHORT</span><span><i class="nil"></i>NIL</span></div>
     </div>
     <div class="pbi-topo pbi-topo-2">
       ${segVista}${segEspecie}
+      ${porPeneira ? `<label class="pos-mes" data-sem-traducao><span>Padrão</span><select id="pbiPadraoPen" aria-label="Filtrar por padrão (BC)"${d.padrao ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
+        <option value="">Todos</option>${(d.padroes ?? []).map((p) => `<option value="${esc(p)}"${p === d.padrao ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>` : ""}
       <label class="pos-mes"><span>From</span><select id="pbiDe" aria-label="From month">${opcoesMes(de)}</select></label>
       <label class="pos-mes"><span>To</span><select id="pbiAte" aria-label="To month">${opcoesMes(ate)}</select></label>
       <span class="pbi-maismenos">
@@ -1975,7 +1981,7 @@ async function painelFisica(alvo, carga, ctx) {
     comps: new Set(COMPS_FISICA.map(([k]) => k)), recolhidos: new Set(), especie: "arabica",
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
     // aba Por peneira: só admin e quem publica, e só na posição mais recente (a que guarda os contratos)
-    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico,
+    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico, padraoPen: "",
     // simulação de retirar contratos: só o admin (só na memória desta tela)
     podeSimular: !!ctx.admin && !ctx.historico, sim: new Set(),
     // simulações salvas (banco, só admin) e a que está ligada (null = não salva)
@@ -2115,6 +2121,7 @@ async function painelFisica(alvo, carga, ctx) {
       toast(salva ? `Posição original. "${salva.nome}" continua salva: escolha no seletor para ligar de novo.` : "Posição original.");
     });
     $("[data-sim-escolher]", alvo)?.addEventListener("change", (e) => escolherSim(e.target.value));
+    $("#pbiPadraoPen", alvo)?.addEventListener("change", (e) => { estado.padraoPen = e.target.value; desenhar(); });
     $("#pbiDe", alvo)?.addEventListener("change", (e) => { estado.de = e.target.value; desenhar(); });
     $("#pbiAte", alvo)?.addEventListener("change", (e) => { estado.ate = e.target.value; desenhar(); });
     // − / + 1 mês: mexe no fim do período
