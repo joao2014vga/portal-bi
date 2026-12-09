@@ -271,6 +271,8 @@ export async function renderPosition(link, alvo, ctx) {
       : h.filter((x) => x.data_ref < publicada.data_ref).concat(publicada.resumo?.kpis ? [{ id: publicada.id, data_ref: publicada.data_ref, kpis: publicada.resumo.kpis }] : []))),
     // dados que só existem pela API (logística), qualquer que seja a fonte na tela
     positionDetalheApi: (tipos) => ctx.api.positionDetalhe(tipos, "api"),
+    // só as peneiras (quem vê a Physical, sem acesso aos cadastros de contratos)
+    positionPeneiras: ctx.api.positionPeneiras ? () => ctx.api.positionPeneiras(fonte, detalhePub ? carga.id : null) : undefined,
   };
   const c = { ...ctx, api, fonte, oficial, datas, soPlanilha, soDigisul, publicada, ultima,
     historico: !!carga && datas.length > 0 && (congelada ? !detalhePub : carga.data_ref !== datas[0]) };
@@ -1377,7 +1379,7 @@ const GRUPOS_PENEIRA = [
 const ORDEM_REGRAS_PENEIRA = ["MOKA", "LTGB", "MTGB", "LOW GRADE"];
 // decididas aqui, fora da medida DAX original: confirmar
 const PENEIRA_A_CONFIRMAR = new Set(["12 UP", "12", "CATADO", "*DEF*"]);
-const SEM_CLASSE = "SEM CLASSIFICAÇÃO";
+const SEM_CLASSE = "UNCLASSIFIED";
 const normPeneira = (s) => String(s ?? "").toUpperCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 const casaRegra = (nome, regra) => (regra.startsWith("*") && regra.endsWith("*") ? nome.includes(regra.slice(1, -1))
   : regra.endsWith("*") ? nome.startsWith(regra.slice(0, -1)) : nome === regra);
@@ -1391,12 +1393,12 @@ function regraDaPeneira(nome) {
 }
 // "17/18-22.00%,13/16-58.00%" · "14/16(100.00%)" · "17/18" → [{ nome, pct }] somando 1
 function partesPeneira(s) {
-  if (!s || !String(s).trim()) return [{ nome: "SEM PENEIRA", pct: 1, bruto: null }];
+  if (!s || !String(s).trim()) return [{ nome: "NO SCREEN", pct: 1, bruto: null }];
   const partes = String(s).split(",").map((p) => {
     const m = p.match(/([\d.]+)\s*%/);
     return { nome: normPeneira(p.replace(/\(?\s*-?\s*[\d.]+\s*%\s*\)?\s*$/, "").replace(/-\s*$/, "")), pct: m ? Number(m[1]) / 100 : null };
   }).filter((p) => p.nome);
-  if (!partes.length) return [{ nome: "SEM PENEIRA", pct: 1, bruto: s }];
+  if (!partes.length) return [{ nome: "NO SCREEN", pct: 1, bruto: s }];
   const soma = partes.reduce((t, p) => t + (p.pct ?? 0), 0);
   // sem percentual (uma peneira só) ou percentuais que não fecham 100%: divide na proporção
   const fecha = Math.abs(soma - 1) < 0.005;
@@ -1422,9 +1424,9 @@ function dadosPeneira(fi, peneiras, estado, classes = new Map()) {
   const meses = dados.meses;
   const fluxo = {}, grupoDe = {}, regraDe = {}, porCol = {}, ajustados = new Map();
   // filtro de classificação (FC, GC, GRINDERS, LG): as que existem na espécie, na ordem da matriz por padrão
-  const classeDe = (p) => classes.get(p) ?? "Outros";
+  const classeDe = (p) => classes.get(p) ?? "Other";
   const presentes = new Set(dados.itens.map((x) => classeDe(x[0])));
-  const classesLista = [...new Set([...classes.values(), "Outros"])].filter((c) => presentes.has(c));
+  const classesLista = [...new Set([...classes.values(), "Other"])].filter((c) => presentes.has(c));
   const classe = classesLista.length > 1 && classesLista.includes(estado.classePen) ? estado.classePen : "";
   // filtro de padrão (BC): os padrões da classificação escolhida; um que não existe aqui vale como "todos"
   const padroes = [...new Set(dados.itens.filter((x) => !classe || classeDe(x[0]) === classe).map((x) => x[0]))]
@@ -1437,7 +1439,7 @@ function dadosPeneira(fi, peneiras, estado, classes = new Map()) {
     const bruto = peneiras[x[3]]?.get(x[4]) ?? null;
     for (const p of partesPeneira(bruto)) {
       const col = p.nome;
-      if (!(col in fluxo)) { fluxo[col] = meses.map(() => 0); [grupoDe[col], regraDe[col]] = col === "SEM PENEIRA" ? [SEM_CLASSE, null] : regraDaPeneira(col); porCol[col] = []; }
+      if (!(col in fluxo)) { fluxo[col] = meses.map(() => 0); [grupoDe[col], regraDe[col]] = col === "NO SCREEN" ? [SEM_CLASSE, null] : regraDaPeneira(col); porCol[col] = []; }
       const v = x[6] * p.pct;
       fluxo[col][x[2]] += v;
       porCol[col].push({ c: x[1], i: x[2], tipo: x[3], chave: x[4], parceiro: x[5], padrao: x[0], pct: p.pct, bruto, v });
@@ -1499,25 +1501,23 @@ function abrirComposicaoPeneira(d, { rotulo, qualidades, i, mes, valor }, client
     const ls = todas.filter((l) => Math.abs(l.v) >= 0.5).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     // sobras de menos de meia saca numa linha só, para a soma continuar batendo com a célula
     const miudos = todas.filter((l) => Math.abs(l.v) < 0.5), vMiudos = miudos.reduce((t, l) => t + l.v, 0);
-    if (miudos.length && Math.abs(vMiudos) >= 0.005) ls.push({ ...miudos[0], chave: `${miudos.length} × < ½`, parceiro: "Sobras de menos de meia saca", padrao: "", bruto: null, pct: NaN, col: "", sobra: true, meses: new Set(miudos.flatMap((l) => [...l.meses])), v: vMiudos });
+    if (miudos.length && Math.abs(vMiudos) >= 0.005) ls.push({ ...miudos[0], chave: `${miudos.length} × < ½`, parceiro: "Leftovers under half a bag", padrao: "", bruto: null, pct: NaN, col: "", sobra: true, meses: new Set(miudos.flatMap((l) => [...l.meses])), v: vMiudos });
     return { c, ls, total: ls.reduce((s, l) => s + l.v, 0) };
   }).filter((s) => s.ls.length);
-  const ROT = ["Estoque", "Compras", "Vendas exportação", "Vendas internas"];
-  const ID = { e: ["Lote", "Armazém"], c: ["Contrato", "Fornecedor"], v: ["Contrato", "Importador"], i: ["Contrato", "Cliente"] };
   const variasCols = qualidades.length > 1;
   modal({
     titulo: `${rotulo} · ${mesLongo(mes)}`,
     largura: "modal-xl",
-    corpo: `<div data-sem-traducao><p>Posição acumulada até <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> sacas</p>
-      <div class="pos-alt-resumo">${secoes.map((s) => `<span>${ROT[s.c]}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Clique em + para abrir cada parte.</span>` : ""}</div>
-      ${barraSoMes(`Mostrar só o que é de ${mesLongo(mes)}`, "Linhas destacadas são deste mês; as esmaecidas são de meses anteriores e entram no acumulado.")}
-      ${secoes.map((s) => `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}${s.ls.some((l) => l.meses.has(i)) ? "" : " data-sem-mes"}><summary class="pos-comp-h">${ROT[s.c]} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} sacas · deste mês: ${s.ls.filter((l) => l.meses.has(i)).length} · ${fmtN(Math.round(somaDoMes(s.ls, i)))} sacas</span></summary>
+    corpo: `<div><p><span>Accumulated position up to</span> <b>${esc(mesLongo(mes))}</b>: <strong class="pos-alt-ef">${esc(valor)}</strong> <span>bags</span></p>
+      <div class="pos-alt-resumo">${secoes.map((s) => `<span>${esc(tr(ROT_COMP_FIS[s.c]))}: <strong class="pos-alt-ef">${fmtN(Math.round(s.total))}</strong></span>`).join("")}${secoes.length > 1 ? `<span class="muted">Click + to open each section.</span>` : ""}</div>
+      ${barraSoMes(`Show only ${mesLongo(mes)}`, "Highlighted rows fall in this month; faded rows are from earlier months and count in the accumulated position.")}
+      ${secoes.map((s) => `<details class="fut-hist"${secoes.length === 1 ? " open" : ""}${s.ls.some((l) => l.meses.has(i)) ? "" : " data-sem-mes"}><summary class="pos-comp-h">${tr(ROT_COMP_FIS[s.c])} <span class="muted">· ${s.ls.length} · ${fmtN(Math.round(s.total))} bags · this month: ${s.ls.filter((l) => l.meses.has(i)).length} · ${fmtN(Math.round(somaDoMes(s.ls, i)))} bags</span></summary>
         <div class="tabela-wrap"><table class="tabela tabela-num">
-          <thead><tr><th>${ID[s.ls[0].tipo][0]}</th><th>${ID[s.ls[0].tipo][1]}</th>${s.ls[0].tipo === "v" ? "<th>Cliente final</th>" : ""}<th>Padrão</th>${variasCols ? "<th>Peneira</th>" : ""}<th>Peneiras no Digisul</th><th class="num">Parte</th>${s.c ? "<th>Mês</th>" : ""}<th class="num">Sacas</th></tr></thead>
+          <thead><tr><th>${ROT_ID_FIS[s.ls[0].tipo][0]}</th><th>${ROT_ID_FIS[s.ls[0].tipo][1]}</th>${s.ls[0].tipo === "v" ? "<th>End client</th>" : ""}<th>Quality</th>${variasCols ? "<th>Screen</th>" : ""}<th>Screens in Digisul</th><th class="num">Share</th>${s.c ? "<th>Month</th>" : ""}<th class="num">Bags</th></tr></thead>
           <tbody>${s.ls.map((l) => `<tr${attrLinhaMes(l, i)}><td>${esc(l.chave ?? "—")}</td><td style="white-space:normal;min-width:150px;max-width:260px">${esc(l.parceiro ?? "—")}</td>${l.tipo === "v" ? `<td style="white-space:normal;max-width:160px">${esc(clientes.get(l.chave) ?? "—")}</td>` : ""}<td>${esc(l.padrao || "—")}</td>${variasCols ? `<td>${esc(l.col || "—")}</td>` : ""}
             <td class="pos-peneira" style="min-width:170px">${esc(fmtPeneira(l.bruto))}</td><td class="num">${Number.isFinite(l.pct) ? `${Math.round(l.pct * 1000) / 10}%` : "—"}</td>
             ${s.c ? `<td>${esc([...l.meses].sort((a, b) => a - b).map((m) => mesLongo(d.meses[m])).join(", "))}</td>` : ""}${l.sobra ? `<td class="num">${(Math.round(l.v * 10) / 10).toLocaleString(LOCALE)}</td>` : celNum(l.v, { forte: true })}</tr>`).join("")}</tbody>
-        </table></div></details>`).join("") || `<p class="muted">Nenhum contrato ou lote nesta célula.</p>`}</div>`,
+        </table></div></details>`).join("") || `<p class="muted">No contracts or lots in this cell.</p>`}</div>`,
   });
   const m = $$(".modal").at(-1);
   if (m) { m.classList.add("pos"); marcarNegativos(m); ligarSoMes(m); }
@@ -1540,16 +1540,16 @@ function ligarSoMes(m) {
 // filtro de várias peneiras (caixas de marcar por grupo); fica aberto enquanto se marca
 function filtroPeneiras(d, aberto) {
   const sel = d.peneirasSel ?? new Set();
-  const resumo = !sel.size ? "Todas" : sel.size <= 2 ? [...sel].join(", ") : `${sel.size} selecionadas`;
+  const resumo = !sel.size ? "All" : sel.size <= 2 ? [...sel].join(", ") : `${sel.size} selected`;
   const marca = sel.size ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : "";
   const caixa = "display:flex;align-items:center;gap:6px;padding:3px 4px;cursor:pointer;font-weight:400;color:var(--texto);white-space:nowrap";
   return `<details class="pbi-multi" data-pen-multi style="position:relative"${aberto ? " open" : ""}>
-    <summary class="pos-mes" style="list-style:none;cursor:pointer"><span>Peneiras</span>
+    <summary class="pos-mes" style="list-style:none;cursor:pointer"><span>Screens</span>
       <span${marca} data-pen-resumo style="display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid var(--borda);border-radius:8px;background:var(--sup);color:var(--texto);font-size:14px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(resumo)} <span aria-hidden="true" style="font-size:10px;color:var(--texto-2)">▼</span></span></summary>
     <div style="position:absolute;z-index:30;top:40px;left:0;min-width:260px;max-height:420px;overflow:auto;background:var(--sup);border:1px solid var(--borda);border-radius:10px;box-shadow:var(--sombra-2);padding:8px 10px">
       <div style="display:flex;gap:6px;justify-content:space-between;align-items:center;margin-bottom:6px">
-        <span class="muted" style="font-size:12px">Nenhuma marcada = todas</span>
-        <button type="button" class="btn btn-ghost" data-pen-limpar style="height:28px;padding:0 10px;font-size:12.5px"${sel.size ? "" : " disabled"}>Limpar</button></div>
+        <span class="muted" style="font-size:12px">None checked = all</span>
+        <button type="button" class="btn btn-ghost" data-pen-limpar style="height:28px;padding:0 10px;font-size:12.5px"${sel.size ? "" : " disabled"}>Clear</button></div>
       ${d.todasPeneiras.map((g) => {
         const n = g.qualidades.filter((c) => sel.has(c)).length;
         return `<div style="border-top:1px solid var(--borda);padding-top:4px;margin-top:4px">
@@ -1566,16 +1566,16 @@ function matrizPorPadrao(f, estado, pen = null) {
   const segEspecie = `<div class="pbi-seg pbi-especie" role="group" aria-label="Species">${[["arabica", "ARÁBICA"], ["conilon", "CONILON"]].map(([k, rot]) =>
     `<button type="button" data-especie="${k}" class="${estado.especie === k ? "on" : ""}" aria-pressed="${estado.especie === k}" ${k === "conilon" && !temConilon ? "disabled" : ""}>${esc(rot)}</button>`).join("")}</div>`;
   // aba Por padrão (BC) | Por peneira (só para quem pode ver a por peneira)
-  const segVista = estado.podePeneira ? `<div class="pbi-seg" role="group" aria-label="Vista" data-sem-traducao>${[["padrao", "POR PADRÃO (BC)"], ["peneira", "POR PENEIRA"]].map(([k, rot]) =>
+  const segVista = estado.podePeneira ? `<div class="pbi-seg" role="group" aria-label="View">${[["padrao", "BY GRADE (BC)"], ["peneira", "BY SCREEN"]].map(([k, rot]) =>
     `<button type="button" data-vista="${k}" class="${(estado.vista ?? "padrao") === k ? "on" : ""}" aria-pressed="${(estado.vista ?? "padrao") === k}">${rot}</button>`).join("")}</div>` : "";
   if (porPeneira && !pen?.d) {
     return `<section class="pos-card pbi-fisica"><div class="pbi-topo">${segVista}${segEspecie}</div>
-      <p class="muted pos-nota" data-sem-traducao>${icon("info")} ${pen?.erro ? esc(pen.erro) : "Carregando as peneiras dos contratos e lotes…"}</p></section>`;
+      <p class="muted pos-nota">${icon("info")} ${pen?.erro ? esc(pen.erro) : "Loading the screens of contracts and lots…"}</p></section>`;
   }
   const d = porPeneira ? pen.d : dadosMatriz(f, estado);
   if (!d) {
     return `<section class="pos-card pbi-fisica"><div class="pbi-topo">${segVista}${segEspecie}</div>
-      <p class="muted pos-nota">${icon("info")} ${porPeneira ? "Sem dados por peneira nesta posição." : conilon ? "Upload the Position again to see Conilon by standard." : "No data by standard in this Position."}</p></section>`;
+      <p class="muted pos-nota">${icon("info")} ${porPeneira ? "No data by screen in this Position." : conilon ? "Upload the Position again to see Conilon by standard." : "No data by standard in this Position."}</p></section>`;
   }
   const { comp, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate } = d;
   const opcoesMes = (sel) => ym.map((m) => `<option value="${m}" ${m === sel ? "selected" : ""}>${esc(mesLongo(`${m}-01`))}</option>`).join("");
@@ -1584,17 +1584,17 @@ function matrizPorPadrao(f, estado, pen = null) {
 
   return `<section class="pos-card pbi-fisica">
     <div class="pbi-topo">
-      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && (d.padrao || d.classe) ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">só ${esc(d.padrao || d.classe)}</span>` : ""}${porPeneira && d.peneirasSel?.size ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)" title="${esc([...d.peneirasSel].join(", "))}">${d.peneirasSel.size <= 3 ? `peneiras: ${esc([...d.peneirasSel].join(" + "))}` : `${d.peneirasSel.size} peneiras`}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
+      <div class="pbi-titulo"><strong>${porPeneira ? "ACCUMULATED NET POSITION BY SCREEN – 60 KG BAGS" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && (d.padrao || d.classe) ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">only ${esc(d.padrao || d.classe)}</span>` : ""}${porPeneira && d.peneirasSel?.size ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)" title="${esc([...d.peneirasSel].join(", "))}">${d.peneirasSel.size <= 3 ? `screens: ${esc([...d.peneirasSel].join(" + "))}` : `${d.peneirasSel.size} screens`}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
       <div class="pbi-seg" role="group" aria-label="Components">${COMPS_FISICA.map(([k, rot]) =>
         `<button type="button" data-comp="${k}" class="${estado.comps.has(k) ? "on" : ""}" aria-pressed="${estado.comps.has(k)}" ${comp ? "" : "disabled"}>${esc(tr(rot).toUpperCase())}</button>`).join("")}</div>
       <div class="pbi-legenda"><span><i class="long"></i>LONG</span><span><i class="short"></i>SHORT</span><span><i class="nil"></i>NIL</span></div>
     </div>
     <div class="pbi-topo pbi-topo-2">
       ${segVista}${segEspecie}
-      ${porPeneira && d.classes?.length ? `<label class="pos-mes" data-sem-traducao><span>Classificação</span><select id="pbiClassePen" aria-label="Filtrar por classificação"${d.classe ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
-        <option value="">Todas</option>${d.classes.map((c) => `<option value="${esc(c)}"${c === d.classe ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>` : ""}
-      ${porPeneira ? `<label class="pos-mes" data-sem-traducao><span>Padrão</span><select id="pbiPadraoPen" aria-label="Filtrar por padrão (BC)"${d.padrao ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
-        <option value="">Todos</option>${(d.padroes ?? []).map((p) => `<option value="${esc(p)}"${p === d.padrao ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>
+      ${porPeneira && d.classes?.length ? `<label class="pos-mes"><span>Classification</span><select id="pbiClassePen" aria-label="Filter by classification"${d.classe ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
+        <option value="">All</option>${d.classes.map((c) => `<option value="${esc(c)}"${c === d.classe ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>` : ""}
+      ${porPeneira ? `<label class="pos-mes"><span>Grade</span><select id="pbiPadraoPen" aria-label="Filter by grade (BC)"${d.padrao ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
+        <option value="">All</option>${(d.padroes ?? []).map((p) => `<option value="${esc(p)}"${p === d.padrao ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>
       ${filtroPeneiras(d, estado.penAberto)}` : ""}
       <label class="pos-mes"><span>From</span><select id="pbiDe" aria-label="From month">${opcoesMes(de)}</select></label>
       <label class="pos-mes"><span>To</span><select id="pbiAte" aria-label="To month">${opcoesMes(ate)}</select></label>
@@ -1698,6 +1698,12 @@ const precoFixado = (fx) => (fx && rotFixacao(fx) !== "A fixar" && Number(fx.pre
 const fmtDec = (v, casas = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString(LOCALE, { minimumFractionDigits: casas, maximumFractionDigits: casas }));
 const fmtDiff = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString(LOCALE, { maximumFractionDigits: 2 }));
 const ABA_PENEIRA = { e: ["inventory", "lote", "peneiras"], c: ["purchases", "contrato", "peneira"], v: ["expsales", "contrato", "peneira"], i: ["intsales", "contrato", "peneira"] };
+// peneiras de lotes e contratos: pela função que só devolve a peneira (vale para quem vê só a Physical);
+// sem ela (versão antiga da API), lê os cadastros, o que só funciona com acesso aos contratos
+const lerPeneiras = (ctx) => (ctx.api.positionPeneiras
+  ? ctx.api.positionPeneiras().then((o) => Object.fromEntries(Object.keys(ABA_PENEIRA).map((k) => [k, new Map(Object.entries(o?.[k] ?? {}))])))
+  : ctx.api.positionDetalhe(Object.values(ABA_PENEIRA).map(([t]) => t)).then((d) => Object.fromEntries(
+    Object.entries(ABA_PENEIRA).map(([tipo, [t, k, campo]]) => [tipo, new Map((d[t] ?? []).filter((r) => r[campo]).map((r) => [r[k], r[campo]]))]))));
 // "13/16(70.00%),17/18(15.00%)" → "13/16 (70%), 17/18 (15%)"
 const fmtPeneira = (s) => (s ? String(s).replace(/\.00%/g, "%").replace(/\s*\(/g, " (").replace(/,\s*/g, ", ") : "—");
 
@@ -2048,9 +2054,7 @@ async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor 
   if (ctx.historico) { toast(tr("The contracts behind each number are only kept for the latest Position."), "erro"); return; }
   try {
     composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
-    peneirasCache ??= ctx.api.positionDetalhe(Object.values(ABA_PENEIRA).map(([t]) => t)).then((d) => Object.fromEntries(
-      Object.entries(ABA_PENEIRA).map(([tipo, [t, k, campo]]) => [tipo, new Map((d[t] ?? []).filter((r) => r[campo]).map((r) => [r[k], r[campo]]))]),
-    )).catch(() => ({}));
+    peneirasCache ??= lerPeneiras(ctx).catch(() => ({}));
     const [fi, peneiras, clientes] = await Promise.all([composicaoCache, peneirasCache, carregarClientes(ctx)]);
     const peneiraDe = (l) => peneiras[l.tipo]?.get(l.chave) ?? null;
     const dados = fi?.[estado.especie === "conilon" ? "conilon" : "arabica"];
@@ -2170,7 +2174,7 @@ async function painelFisica(alvo, carga, ctx) {
     comps: new Set(COMPS_FISICA.map(([k]) => k)), recolhidos: new Set(), especie: "arabica",
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
     // aba Por peneira: só admin e quem publica, e só na posição mais recente (a que guarda os contratos)
-    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico, padraoPen: "", classePen: "", peneirasSel: new Set(), penAberto: false,
+    vista: "padrao", podePeneira: !ctx.historico, padraoPen: "", classePen: "", peneirasSel: new Set(), penAberto: false,
     // simulação de retirar contratos: só o admin (só na memória desta tela)
     podeSimular: !!ctx.admin && !ctx.historico, sim: new Set(),
     // simulações salvas (banco, só admin) e a que está ligada (null = não salva)
@@ -2230,11 +2234,9 @@ async function painelFisica(alvo, carga, ctx) {
   const carregarPeneiras = async () => {
     try {
       composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
-      peneirasCache ??= ctx.api.positionDetalhe(Object.values(ABA_PENEIRA).map(([t]) => t)).then((d) => Object.fromEntries(
-        Object.entries(ABA_PENEIRA).map(([tipo, [t, k, campo]]) => [tipo, new Map((d[t] ?? []).filter((r) => r[campo]).map((r) => [r[k], r[campo]]))]),
-      ));
+      peneirasCache ??= lerPeneiras(ctx);
       const [fi, peneiras] = await Promise.all([composicaoCache, peneirasCache]);
-      if (!fi) throw new Error("Atualize a Position pelo Digisul para ver a posição por peneira.");
+      if (!fi) throw new Error("Screens are only available for the latest Position updated from Digisul.");
       penBase = { fi, peneiras };
     } catch (e) { composicaoCache = null; peneirasCache = null; penErro = e.message; }
     desenhar();
@@ -2256,7 +2258,7 @@ async function painelFisica(alvo, carga, ctx) {
     ${ctx.ve ? blocoAlertas("alertasFisica", [alertaSaldoAcima(saldoAcima), alertaForaMatriz(f.fora, estado.especie)]) : ""}
     ${simAtiva ? faixaSimulacao(simFi, estado.sim, simClientes, estado.simSalva) : ""}
     ${matrizPorPadrao(fTela, estado, pen)}
-    ${pen?.d ? legendaPeneiras(pen.d) : ""}
+    ${pen?.d && ctx.ve ? legendaPeneiras(pen.d) : ""}
     ${ctx.ve ? `<section class="pos-card pos-adm" data-sem-traducao>
       <div class="pos-card-h pos-card-h-linha"><div><h2>Posição física por mês · ${NOME_GRUPO_PT[grupo]}</h2>
         <p class="muted">${minMes ? "Minimizado." : "Estoque, compras e vendas (exportação + mercado interno) de cada mês, e a posição física líquida acumulada."}</p></div>

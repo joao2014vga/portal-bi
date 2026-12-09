@@ -358,6 +358,14 @@ async function criarApiSupabase() {
       const { data, error } = await sb.from("bi_position_detalhe_pub").select("tipo").eq("fonte", fonte).eq("carga_id", carga_id).limit(1);
       return !error && data.length > 0;
     },
+    // só a peneira de cada lote/contrato (Physical por peneira), para quem vê a Physical Position:
+    // { e: {lote: peneiras}, c|v|i: {contrato: peneira} }; carga_id = versão publicada (null = a mais recente)
+    async positionPeneiras(fonte, carga_id = null) {
+      const { data, error } = await sb.rpc("bi_position_peneiras", { p_fonte: fonte, p_carga_id: carga_id });
+      if (error) throw new Error(erroPosition(error.message));
+      if (!data) throw new Error("No access to the screens of this Position.");
+      return data;
+    },
     // simulações salvas da Physical (retirar contratos); só o admin (RLS)
     async positionSimulacoes() {
       const { data, error } = await sb.from("bi_position_simulacoes").select("id, nome, contratos, updated_at").order("nome");
