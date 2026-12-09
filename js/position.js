@@ -1775,11 +1775,17 @@ function tabelaAusentes(ausentes) {
 }
 // janela da simulação: escolher contratos, salvar com nome, carregar uma salva, nova, apagar
 // imagem (PNG) dos contratos marcados na simulação: nome, data da posição, lista e efeito no total
+// a imagem sai em inglês (vai para fora); a janela continua em português
+const EN_FIX = { "Fixado": "Fixed", "Parcial": "Partial", "A fixar": "To fix" };
+const EN_OPCAO = { "exportador": "Exporter", "importador": "Importer", "vendedor": "Seller", "comprador": "Buyer" };
+const EN_TIPO = { c: ["Total purchases", "contract", "contracts"], v: ["Total export sales", "contract", "contracts"], i: ["Total domestic sales", "contract", "contracts"] };
 async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], clientes, carga, fixacao = new Map() }) {
   botao.disabled = true;
   const caixa = document.createElement("div");
   try {
     const capturar = await carregarHtml2canvas();
+    const periodoEn = (c) => periodoSim(c).replace(" a ", " to ");
+    const opcaoEn = (s) => (s ? EN_OPCAO[String(s).trim().toLowerCase()] ?? s : "—");
     const cor = { texto: "#1b2e22", texto2: "#5a7a69", borda: "#dde8e2", brand: "#2d4a3e", short: "#c62828", long: "#1e8a4c" };
     const th = (txt, num) => `<th style="background:${cor.brand};color:#fff;font-weight:700;text-align:${num ? "right" : "left"};padding:7px 10px;white-space:nowrap">${txt}</th>`;
     const td = (txt, extra = "") => `<td style="padding:6px 10px;border-top:1px solid ${cor.borda};${extra}">${txt}</td>`;
@@ -1787,10 +1793,10 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
     const fixTd = (fx) => {
       const rot = rotFixacao(fx), [c, fundo] = COR_FIX[rot] ?? [cor.texto2, "transparent"];
       const dif = Number(fx?.dif);
-      return `${td(`<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-weight:600;color:${c};background:${fundo}">${esc(rot)}</span>`, "white-space:nowrap")}
+      return `${td(`<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-weight:600;color:${c};background:${fundo}">${esc(EN_FIX[rot] ?? rot)}</span>`, "white-space:nowrap")}
         ${td(fx?.dataFix ? esc(fmtData(fx.dataFix)) : "—", "white-space:nowrap")}${td(fmtDec(fx?.lotesAFixar), "text-align:right")}
         ${td(fmtDec(precoFixado(fx)), "text-align:right")}${td(fmtDiff(fx?.dif), `text-align:right;${dif < 0 ? `color:${cor.short};` : ""}`)}
-        ${td(fx?.mesBolsa ? esc(`${fx.bolsa ? `${fx.bolsa} ` : ""}${mesLongo(fx.mesBolsa)}`) : "—", "white-space:nowrap")}${td(esc(fx?.opcao ?? "—"))}`;
+        ${td(fx?.mesBolsa ? esc(`${fx.bolsa ? `${fx.bolsa} ` : ""}${mesLongo(fx.mesBolsa)}`) : "—", "white-space:nowrap")}${td(esc(opcaoEn(fx?.opcao)))}`;
     };
     const ordemTipo = Object.keys(ROT_TIPO_SIM);
     const ls = [...contratos].sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) || String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
@@ -1798,28 +1804,30 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
     const porTipo = ordemTipo.map((t) => [t, ls.filter((c) => c.tipo === t)]).filter(([, l]) => l.length);
     const ef = { "Arábica": 0, "Conilon": 0 };
     for (const c of ls) ef[[...c.esp][0]] -= c.v;
-    const efTxt = Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${e} <b style="color:${v < 0 ? cor.short : cor.long}">${fmtEfeito(v)}</b> sacas`).join(" · ") || "0 sacas";
+    const espEn = { "Arábica": "Arabica", "Conilon": "Conilon" };
+    const efTxt = Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${espEn[e]} <b style="color:${v < 0 ? cor.short : cor.long}">${fmtEfeito(v)}</b> bags`).join(" · ") || "0 bags";
     const linhas = ls.map((c) => `<tr>${td(esc(c.chave), "font-weight:600;white-space:nowrap")}${td(esc(fixacao.get(c.k)?.ref ?? "—"), "white-space:nowrap")}${td(esc(c.parceiro ?? "—"))}${td(esc(c.tipo === "v" ? clientes.get(c.chave) ?? "—" : "—"))}
-      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoSim(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}${td(esc(fixacao.get(c.k)?.alerta ?? "—"), "min-width:180px;max-width:320px")}</tr>`).join("");
+      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoEn(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}${td(esc(fixacao.get(c.k)?.alerta ?? "—"), "min-width:180px;max-width:320px")}</tr>`).join("");
     const totais = porTipo.map(([t, l]) => {
       const s = l.reduce((a, c) => a + c.v, 0);
-      return `<tr style="background:#f6f9f7"><td colspan="2" style="padding:6px 10px;border-top:1px solid ${cor.borda};white-space:nowrap"><b>Total ${esc(ROT_TIPO_SIM[t].toLowerCase())}</b> · ${fmtN(l.length)} ${l.length === 1 ? "contrato" : "contratos"}</td><td colspan="4" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length + 1}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
+      return `<tr style="background:#f6f9f7"><td colspan="2" style="padding:6px 10px;border-top:1px solid ${cor.borda};white-space:nowrap"><b>${EN_TIPO[t][0]}</b> · ${fmtN(l.length)} ${l.length === 1 ? EN_TIPO[t][1] : EN_TIPO[t][2]}</td><td colspan="4" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length + 1}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
     }).join("");
-    const fora = ausentes.length ? `<div style="margin-top:12px;font-size:12px;color:${cor.texto2}"><b>Fora da simulação</b> (não estão mais em aberto: entregues, washout ou cancelados no Digisul): ${esc(ausentes.map((c) => c.chave).join(", "))}</div>` : "";
+    const fora = ausentes.length ? `<div style="margin-top:12px;font-size:12px;color:${cor.texto2}"><b>Not in the simulation</b> (no longer open: shipped, washed out or cancelled): ${esc(ausentes.map((c) => c.chave).join(", "))}</div>` : "";
     caixa.setAttribute("data-sem-traducao", "");
     caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:max-content;min-width:1100px;max-width:1900px;padding:24px;background:#f0f4f2;color:${cor.texto};font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.4`;
     caixa.innerHTML = `
       <div style="display:flex;align-items:center;gap:14px">
         <img src="assets/logo_brascof.png" alt="" style="height:40px">
         <div style="flex:1">
-          <div style="font-size:19px;font-weight:700;color:${cor.brand}">Simulação${nome ? `: ${esc(nome)}` : ""}</div>
-          <div style="font-size:12px;color:${cor.texto2}">Contratos retirados da posição física · Position de ${esc(fmtData(carga?.data_ref))}${carga?.created_at ? ` (${esc(dataHoraBR(carga.created_at))})` : ""} · sacas de 60 kg · não é a posição publicada</div>
+          <div style="font-size:19px;font-weight:700;color:${cor.brand}">Simulation${nome ? `: ${esc(nome)}` : ""}</div>
+          <div style="font-size:12px;color:${cor.texto2}">Contracts removed from the physical position · Position as of ${esc(fmtData(carga?.data_ref))}${carga?.created_at ? ` (${esc(dataHoraBR(carga.created_at))})` : ""} · 60 kg bags · not the published position</div>
         </div>
       </div>
-      <div style="margin-top:12px;font-size:14px"><b>${fmtN(ls.length)} ${ls.length === 1 ? "contrato marcado" : "contratos marcados"}</b> · efeito no total: ${efTxt}</div>
+      <div style="margin-top:12px;font-size:14px"><b>${fmtN(ls.length)} ${ls.length === 1 ? "contract selected" : "contracts selected"}</b> · effect on total: ${efTxt}</div>
       <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:10px">
         <table style="border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums">
-          <thead><tr>${th("Contrato")}${th("Referência")}${th("Contraparte")}${th("Cliente final")}${th("Padrão")}${th("Período")}${th("Sacas", true)}${th("Efeito ao retirar", true)}${CAB_FIXACAO.map(([r, n]) => th(r, n)).join("")}${th("Alerta")}</tr></thead>
+          <thead><tr>${th("Contract")}${th("Client contract")}${th("Counterparty")}${th("Final client")}${th("Grade")}${th("Period")}${th("Bags", true)}${th("Effect if removed", true)}
+            ${th("Fixation")}${th("Date fix")}${th("Lots to fix", true)}${th("Price fixed", true)}${th("Diff", true)}${th("Futures month")}${th("Fixation option")}${th("Alert")}</tr></thead>
           <tbody>${linhas}${totais}</tbody>
         </table></div>${fora}`;
     document.body.appendChild(caixa);
@@ -1827,7 +1835,7 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
     await document.fonts?.ready;
     const canvas = await capturar(caixa, { scale: 2, backgroundColor: "#f0f4f2", logging: false, useCORS: true });
     const a = document.createElement("a");
-    a.download = `Simulacao ${(nome || "nao salva").replace(/[\\/:*?"<>|]+/g, "-")} ${carga?.data_ref ?? ""}`.trim() + ".png";
+    a.download = `Simulation ${(nome || "unsaved").replace(/[\\/:*?"<>|]+/g, "-")} ${carga?.data_ref ?? ""}`.trim() + ".png";
     a.href = canvas.toDataURL("image/png");
     a.click();
   } catch (e) {
