@@ -1674,6 +1674,8 @@ const carregarFixacao = (ctx) => (fixacaoCache ??= ctx.api.positionDetalhe(["exp
           bolsa: r.bolsa ?? null, preco: preco(r), dataFix: tipo === "v" ? cert.get(r.contrato)?.data_fix ?? null : null,
           // referência do cliente (PH…/PO…) das vendas de exportação
           ref: tipo === "v" ? comercial.get(r.contrato)?.referencia || cert.get(r.contrato)?.referencia || null : null,
+          // alerta do Digisul (cliente final, nº do contrato dele, SH…) das vendas de exportação
+          alerta: tipo === "v" ? comercial.get(r.contrato)?.alertas || cert.get(r.contrato)?.alertas || null : null,
         });
       }
     };
@@ -1797,11 +1799,11 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
     const ef = { "Arábica": 0, "Conilon": 0 };
     for (const c of ls) ef[[...c.esp][0]] -= c.v;
     const efTxt = Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${e} <b style="color:${v < 0 ? cor.short : cor.long}">${fmtEfeito(v)}</b> sacas`).join(" · ") || "0 sacas";
-    const linhas = ls.map((c) => `<tr>${td(ROT_TIPO_SIM[c.tipo])}${td(esc(c.chave), "font-weight:600;white-space:nowrap")}${td(esc(fixacao.get(c.k)?.ref ?? "—"), "white-space:nowrap")}${td(esc(c.parceiro ?? "—"))}${td(esc(c.tipo === "v" ? clientes.get(c.chave) ?? "—" : "—"))}
-      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoSim(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}</tr>`).join("");
+    const linhas = ls.map((c) => `<tr>${td(esc(c.chave), "font-weight:600;white-space:nowrap")}${td(esc(fixacao.get(c.k)?.ref ?? "—"), "white-space:nowrap")}${td(esc(c.parceiro ?? "—"))}${td(esc(c.tipo === "v" ? clientes.get(c.chave) ?? "—" : "—"))}
+      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoSim(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}${td(esc(fixacao.get(c.k)?.alerta ?? "—"), "min-width:180px;max-width:320px")}</tr>`).join("");
     const totais = porTipo.map(([t, l]) => {
       const s = l.reduce((a, c) => a + c.v, 0);
-      return `<tr style="background:#f6f9f7">${td(`<b>Total ${esc(ROT_TIPO_SIM[t].toLowerCase())}</b> · ${fmtN(l.length)} ${l.length === 1 ? "contrato" : "contratos"}`, "")}<td colspan="6" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
+      return `<tr style="background:#f6f9f7"><td colspan="2" style="padding:6px 10px;border-top:1px solid ${cor.borda};white-space:nowrap"><b>Total ${esc(ROT_TIPO_SIM[t].toLowerCase())}</b> · ${fmtN(l.length)} ${l.length === 1 ? "contrato" : "contratos"}</td><td colspan="4" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length + 1}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
     }).join("");
     const fora = ausentes.length ? `<div style="margin-top:12px;font-size:12px;color:${cor.texto2}"><b>Fora da simulação</b> (não estão mais em aberto: entregues, washout ou cancelados no Digisul): ${esc(ausentes.map((c) => c.chave).join(", "))}</div>` : "";
     caixa.setAttribute("data-sem-traducao", "");
@@ -1817,7 +1819,7 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
       <div style="margin-top:12px;font-size:14px"><b>${fmtN(ls.length)} ${ls.length === 1 ? "contrato marcado" : "contratos marcados"}</b> · efeito no total: ${efTxt}</div>
       <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:10px">
         <table style="border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums">
-          <thead><tr>${th("Tipo")}${th("Contrato")}${th("Referência")}${th("Contraparte")}${th("Cliente final")}${th("Padrão")}${th("Período")}${th("Sacas", true)}${th("Efeito ao retirar", true)}${CAB_FIXACAO.map(([r, n]) => th(r, n)).join("")}</tr></thead>
+          <thead><tr>${th("Contrato")}${th("Referência")}${th("Contraparte")}${th("Cliente final")}${th("Padrão")}${th("Período")}${th("Sacas", true)}${th("Efeito ao retirar", true)}${CAB_FIXACAO.map(([r, n]) => th(r, n)).join("")}${th("Alerta")}</tr></thead>
           <tbody>${linhas}${totais}</tbody>
         </table></div>${fora}`;
     document.body.appendChild(caixa);
