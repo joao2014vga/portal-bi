@@ -1653,6 +1653,44 @@ let clientesCache = null;
 const carregarClientes = (ctx) => (clientesCache ??= ctx.api.positionDetalhe(["vendas"])
   .then((d) => new Map((d.vendas ?? []).map((r) => [r.contrato, clientePadronizado(r)]).filter(([, c]) => c && c !== SEM_CLIENTE)))
   .catch(() => new Map()));
+// fixação de cada contrato em aberto, por "tipo|contrato" (mesma chave da simulação):
+// status, opção (fixador), lotes a fixar, diff, mês de bolsa e preço fixado; data de fixação
+// só existe na aba de certificados (vendas exportação certificadas)
+let fixacaoCache = null;
+const carregarFixacao = (ctx) => (fixacaoCache ??= ctx.api.positionDetalhe(["expsales", "intsales", "purchases", "comercial", "cert_vendas"])
+  .then((d) => {
+    const n = (x) => (x === null || x === undefined || x === "" ? null : Number(x));
+    const comercial = new Map((d.comercial ?? []).map((r) => [r.contrato, r]));
+    const cert = new Map((d.cert_vendas ?? []).map((r) => [r.contrato, r]));
+    const mapa = new Map();
+    const por = (tipo, linhas, preco) => {
+      for (const r of linhas ?? []) {
+        if (!r?.contrato) continue;
+        mapa.set(`${tipo}|${r.contrato}`, {
+          status: r.status_fix ?? null, opcao: r.fixador ?? cert.get(r.contrato)?.opcao_fix ?? null,
+          lotesAFixar: n(r.lotes_a_fixar), lotes: n(r.lotes), dif: n(r.diferencial), mesBolsa: r.fixar_mes ?? r.mes_bolsa ?? null,
+          bolsa: r.bolsa ?? null, preco: preco(r), dataFix: tipo === "v" ? cert.get(r.contrato)?.data_fix ?? null : null,
+        });
+      }
+    };
+    por("v", d.expsales, (r) => n(comercial.get(r.contrato)?.vlr_fixado ?? cert.get(r.contrato)?.vlr_fixado));
+    por("i", d.intsales, (r) => n(r.preco));
+    por("c", d.purchases, (r) => n(r.preco));
+    return mapa;
+  }).catch(() => new Map()));
+// "Totalmente Fixado" → Fixado · "Pendente de Fixacao" → A fixar · parcial
+function rotFixacao(fx) {
+  const s = String(fx?.status ?? "").toLowerCase();
+  if (!s) return "—";
+  if (s.includes("total")) return "Fixado";
+  if (s.includes("parc")) return "Parcial";
+  if (s.includes("pend")) return "A fixar";
+  return fx.status;
+}
+// preço fixado só vale quando há algo fixado (o Digisul usa 0 ou 0,01 enquanto está a fixar)
+const precoFixado = (fx) => (fx && rotFixacao(fx) !== "A fixar" && Number(fx.preco) >= 1 ? fx.preco : null);
+const fmtDec = (v, casas = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString(LOCALE, { minimumFractionDigits: casas, maximumFractionDigits: casas }));
+const fmtDiff = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString(LOCALE, { maximumFractionDigits: 2 }));
 const ABA_PENEIRA = { e: ["inventory", "lote", "peneiras"], c: ["purchases", "contrato", "peneira"], v: ["expsales", "contrato", "peneira"], i: ["intsales", "contrato", "peneira"] };
 // "13/16(70.00%),17/18(15.00%)" → "13/16 (70%), 17/18 (15%)"
 const fmtPeneira = (s) => (s ? String(s).replace(/\.00%/g, "%").replace(/\s*\(/g, " (").replace(/,\s*/g, ", ") : "—");
@@ -1730,7 +1768,82 @@ function tabelaAusentes(ausentes) {
     </table></div></details>`;
 }
 // janela da simulação: escolher contratos, salvar com nome, carregar uma salva, nova, apagar
-function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, salvar, apagar, aplicar }) {
+// imagem (PNG) dos contratos marcados na simulação: nome, data da posição, lista e efeito no total
+async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], clientes, carga, fixacao = new Map() }) {
+  botao.disabled = true;
+  const caixa = document.createElement("div");
+  try {
+    const capturar = await carregarHtml2canvas();
+    const cor = { texto: "#1b2e22", texto2: "#5a7a69", borda: "#dde8e2", brand: "#2d4a3e", short: "#c62828", long: "#1e8a4c" };
+    const th = (txt, num) => `<th style="background:${cor.brand};color:#fff;font-weight:700;text-align:${num ? "right" : "left"};padding:7px 10px;white-space:nowrap">${txt}</th>`;
+    const td = (txt, extra = "") => `<td style="padding:6px 10px;border-top:1px solid ${cor.borda};${extra}">${txt}</td>`;
+    const num = (v, forte) => td(numPbi(v), `text-align:right;white-space:nowrap;${v < -0.5 ? `color:${cor.short};` : ""}${forte ? "font-weight:700;" : ""}`);
+    const fixTd = (fx) => {
+      const rot = rotFixacao(fx), [c, fundo] = COR_FIX[rot] ?? [cor.texto2, "transparent"];
+      const dif = Number(fx?.dif);
+      return `${td(`<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-weight:600;color:${c};background:${fundo}">${esc(rot)}</span>`, "white-space:nowrap")}
+        ${td(fx?.dataFix ? esc(fmtData(fx.dataFix)) : "—", "white-space:nowrap")}${td(fmtDec(fx?.lotesAFixar), "text-align:right")}
+        ${td(fmtDec(precoFixado(fx)), "text-align:right")}${td(fmtDiff(fx?.dif), `text-align:right;${dif < 0 ? `color:${cor.short};` : ""}`)}
+        ${td(fx?.mesBolsa ? esc(`${fx.bolsa ? `${fx.bolsa} ` : ""}${mesLongo(fx.mesBolsa)}`) : "—", "white-space:nowrap")}${td(esc(fx?.opcao ?? "—"))}`;
+    };
+    const ordemTipo = Object.keys(ROT_TIPO_SIM);
+    const ls = [...contratos].sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) || String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
+    // totais: por tipo (sacas) e efeito por espécie
+    const porTipo = ordemTipo.map((t) => [t, ls.filter((c) => c.tipo === t)]).filter(([, l]) => l.length);
+    const ef = { "Arábica": 0, "Conilon": 0 };
+    for (const c of ls) ef[[...c.esp][0]] -= c.v;
+    const efTxt = Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${e} <b style="color:${v < 0 ? cor.short : cor.long}">${fmtEfeito(v)}</b> sacas`).join(" · ") || "0 sacas";
+    const linhas = ls.map((c) => `<tr>${td(ROT_TIPO_SIM[c.tipo])}${td(esc(c.chave), "font-weight:600;white-space:nowrap")}${td(esc(c.parceiro ?? "—"))}${td(esc(c.tipo === "v" ? clientes.get(c.chave) ?? "—" : "—"))}
+      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoSim(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}</tr>`).join("");
+    const totais = porTipo.map(([t, l]) => {
+      const s = l.reduce((a, c) => a + c.v, 0);
+      return `<tr style="background:#f6f9f7">${td(`<b>Total ${esc(ROT_TIPO_SIM[t].toLowerCase())}</b> · ${fmtN(l.length)} ${l.length === 1 ? "contrato" : "contratos"}`, "")}<td colspan="5" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
+    }).join("");
+    const fora = ausentes.length ? `<div style="margin-top:12px;font-size:12px;color:${cor.texto2}"><b>Fora da simulação</b> (não estão mais em aberto: entregues, washout ou cancelados no Digisul): ${esc(ausentes.map((c) => c.chave).join(", "))}</div>` : "";
+    caixa.setAttribute("data-sem-traducao", "");
+    caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:max-content;min-width:1100px;max-width:1900px;padding:24px;background:#f0f4f2;color:${cor.texto};font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.4`;
+    caixa.innerHTML = `
+      <div style="display:flex;align-items:center;gap:14px">
+        <img src="assets/logo_brascof.png" alt="" style="height:40px">
+        <div style="flex:1">
+          <div style="font-size:19px;font-weight:700;color:${cor.brand}">Simulação${nome ? `: ${esc(nome)}` : ""}</div>
+          <div style="font-size:12px;color:${cor.texto2}">Contratos retirados da posição física · Position de ${esc(fmtData(carga?.data_ref))}${carga?.created_at ? ` (${esc(dataHoraBR(carga.created_at))})` : ""} · sacas de 60 kg · não é a posição publicada</div>
+        </div>
+      </div>
+      <div style="margin-top:12px;font-size:14px"><b>${fmtN(ls.length)} ${ls.length === 1 ? "contrato marcado" : "contratos marcados"}</b> · efeito no total: ${efTxt}</div>
+      <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:10px">
+        <table style="border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums">
+          <thead><tr>${th("Tipo")}${th("Contrato")}${th("Contraparte")}${th("Cliente final")}${th("Padrão")}${th("Período")}${th("Sacas", true)}${th("Efeito ao retirar", true)}${CAB_FIXACAO.map(([r, n]) => th(r, n)).join("")}</tr></thead>
+          <tbody>${linhas}${totais}</tbody>
+        </table></div>${fora}`;
+    document.body.appendChild(caixa);
+    await Promise.all([...caixa.querySelectorAll("img")].map((i) => (i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; }))));
+    await document.fonts?.ready;
+    const canvas = await capturar(caixa, { scale: 2, backgroundColor: "#f0f4f2", logging: false, useCORS: true });
+    const a = document.createElement("a");
+    a.download = `Simulacao ${(nome || "nao salva").replace(/[\\/:*?"<>|]+/g, "-")} ${carga?.data_ref ?? ""}`.trim() + ".png";
+    a.href = canvas.toDataURL("image/png");
+    a.click();
+  } catch (e) {
+    toast(e.message, "erro");
+  } finally {
+    caixa.remove();
+    botao.disabled = false;
+  }
+}
+const COR_FIX = { "Fixado": ["#18794e", "#e7f6ee"], "Parcial": ["#2a78d6", "#e8f1fc"], "A fixar": ["#a35a00", "#fff4e0"] };
+const CAB_FIXACAO = [["Fixação"], ["Data fix"], ["Lotes a fixar", true], ["Preço fixado", true], ["Diff", true], ["Mês bolsa"], ["Opção de fixação"]];
+// células de fixação na janela da simulação (mesmas colunas da imagem)
+function celulasFixacao(fx) {
+  const rot = rotFixacao(fx), [cor, fundo] = COR_FIX[rot] ?? [];
+  const dif = Number(fx?.dif);
+  return `<td>${cor ? `<span class="tag" style="color:${cor};background:${fundo};font-weight:600">${esc(rot)}</span>` : esc(rot)}</td>
+    <td style="white-space:nowrap">${fx?.dataFix ? esc(fmtData(fx.dataFix)) : "—"}</td>
+    <td class="num">${fmtDec(fx?.lotesAFixar)}</td><td class="num">${fmtDec(precoFixado(fx))}</td>
+    <td class="num"${dif < 0 ? ` style="color:var(--critico)"` : ""}>${fmtDiff(fx?.dif)}</td>
+    <td style="white-space:nowrap">${fx?.mesBolsa ? esc(`${fx.bolsa ? `${fx.bolsa} ` : ""}${mesLongo(fx.mesBolsa)}`) : "—"}</td><td>${esc(fx?.opcao ?? "—")}</td>`;
+}
+function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, salvar, apagar, aplicar, carga = null, fixacao = new Map() }) {
   let salvas = [...salvasIni];
   const ordemTipo = Object.keys(ROT_TIPO_SIM);
   const todos = contratosSimulaveis(fi).sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) || String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
@@ -1738,12 +1851,13 @@ function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, 
   const espAtual = especie === "conilon" ? "Conilon" : "Arábica";
   const linha = (c) => {
     const cli = c.tipo === "v" ? clientes.get(c.chave) ?? "" : "";
-    const busca = [c.chave, c.parceiro, cli, ...c.padroes].join(" ").toLowerCase();
-    return `<tr data-busca="${esc(busca)}" data-tipo="${c.tipo}" data-esp="${esc([...c.esp].join(","))}" data-v="${c.v}">
+    const fx = fixacao.get(c.k);
+    const busca = [c.chave, c.parceiro, cli, ...c.padroes, rotFixacao(fx), fx?.opcao ?? ""].join(" ").toLowerCase();
+    return `<tr data-busca="${esc(busca)}" data-tipo="${c.tipo}" data-esp="${esc([...c.esp].join(","))}" data-v="${c.v}" data-fix="${esc(rotFixacao(fx))}">
       <td><input type="checkbox" name="sim" value="${esc(c.k)}" aria-label="Retirar ${esc(c.chave)}"${sim.has(c.k) ? " checked" : ""}></td>
       <td>${ROT_TIPO_SIM[c.tipo]}</td><td>${esc(c.chave)}</td><td style="white-space:normal;min-width:140px">${esc(c.parceiro ?? "—")}</td>
       <td style="white-space:normal">${esc(cli || "—")}</td><td>${esc([...c.padroes].join(", "))}</td>
-      <td>${esc(periodoSim(c))}</td>${celNum(Math.abs(c.v))}${celNum(-c.v, { forte: true })}</tr>`;
+      <td>${esc(periodoSim(c))}</td>${celNum(Math.abs(c.v))}${celNum(-c.v, { forte: true })}${celulasFixacao(fx)}</tr>`;
   };
   const opcoes = (id) => `<option value="">— Nova simulação —</option>${salvas.map((s) => `<option value="${s.id}"${s.id === id ? " selected" : ""}>${esc(s.nome)} (${fmtN(s.contratos?.length ?? 0)})</option>`).join("")}`;
   let carregada = atual ?? null; // simulação salva carregada na janela
@@ -1765,9 +1879,11 @@ function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, 
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0">
         <input type="search" data-sim-busca placeholder="Contrato, contraparte, cliente final ou padrão" style="flex:1 1 260px;min-width:200px;width:auto;height:34px">
         <select data-sim-tipo aria-label="Tipo" style="height:34px;width:auto"><option value="">Todos os tipos</option>${Object.entries(ROT_TIPO_SIM).map(([k, r]) => `<option value="${k}">${r}</option>`).join("")}</select>
+        <select data-sim-fix aria-label="Fixação" style="height:34px;width:auto"><option value="">Fixação: todas</option>${["Fixado", "Parcial", "A fixar"].map((r) => `<option>${r}</option>`).join("")}</select>
         <select data-sim-esp aria-label="Espécie" style="height:34px;width:auto"><option value="">Arábica e Conilon</option>${["Arábica", "Conilon"].map((e) => `<option${e === espAtual ? " selected" : ""}>${e}</option>`).join("")}</select>
         <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-sim-so-marcados> Só os marcados</label>
         <button type="button" class="btn btn-ghost" data-sim-limpar>Desmarcar todos</button>
+        <button type="button" class="btn" data-sim-imagem title="Baixar uma imagem (PNG) com os contratos marcados e o efeito no total">${icon("image")}<span>Salvar imagem</span></button>
       </div>
       <details style="margin:0 0 8px"><summary class="muted" style="cursor:pointer">Colar uma lista de contratos</summary>
         <div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-top:6px">
@@ -1778,13 +1894,14 @@ function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, 
       </details>
       <p data-sim-contador style="margin:0 0 8px"></p>
       <div class="tabela-wrap" style="max-height:48vh;overflow:auto"><table class="tabela tabela-num">
-        <thead style="position:sticky;top:0;z-index:1;background:var(--card, #fff)"><tr><th></th><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Cliente final</th><th>Padrão</th><th>Período</th><th class="num">Sacas</th><th class="num">Efeito ao retirar</th></tr></thead>
+        <thead style="position:sticky;top:0;z-index:1;background:var(--card, #fff)"><tr><th></th><th>Tipo</th><th>Contrato</th><th>Contraparte</th><th>Cliente final</th><th>Padrão</th><th>Período</th><th class="num">Sacas</th><th class="num">Efeito ao retirar</th>${CAB_FIXACAO.map(([r, num]) => `<th${num ? ` class="num"` : ""}>${r}</th>`).join("")}</tr></thead>
         <tbody>${todos.map(linha).join("")}</tbody>
       </table></div>
       <p class="muted" data-sim-vazio style="display:none">Nenhum contrato com esse filtro.</p>
     </div>`,
     onOpen(form) {
       const busca = $("[data-sim-busca]", form), tipo = $("[data-sim-tipo]", form), esp = $("[data-sim-esp]", form), so = $("[data-sim-so-marcados]", form);
+      const fixSel = $("[data-sim-fix]", form);
       const selSalva = $("[data-sim-salva]", form), nome = $("[data-sim-nome]", form), btApagar = $("[data-sim-apagar]", form);
       const linhas = $$("tbody tr", form);
       const caixa = (tr) => $("input", tr);
@@ -1802,7 +1919,8 @@ function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, 
         let vis = 0;
         for (const tr of linhas) {
           const ok = q.every((p) => tr.dataset.busca.includes(p)) && (!tipo.value || tr.dataset.tipo === tipo.value)
-            && (!esp.value || tr.dataset.esp.split(",").includes(esp.value)) && (!so.checked || caixa(tr).checked);
+            && (!esp.value || tr.dataset.esp.split(",").includes(esp.value)) && (!so.checked || caixa(tr).checked)
+            && (!fixSel.value || tr.dataset.fix === fixSel.value);
           tr.style.display = ok ? "" : "none";
           if (ok) vis++;
         }
@@ -1854,6 +1972,13 @@ function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, 
           toast(`Simulação "${s.nome}" salva com ${fmtN(sel.size)} ${sel.size === 1 ? "contrato" : "contratos"}.`);
         } catch (e) { toast(e.message, "erro"); } finally { bt.disabled = false; }
       });
+      $("[data-sim-imagem]", form).addEventListener("click", (ev) => {
+        const sel = marcados();
+        if (!sel.size) { toast("Marque pelo menos um contrato para salvar a imagem.", "erro"); return; }
+        const n = nome.value.trim() || carregada?.nome || "";
+        const ausentes = carregada ? separarSalva(carregada, fi).ausentes : [];
+        salvarImagemSimulacao(ev.currentTarget, { nome: n, contratos: [...sel].map((k) => porK.get(k)).filter(Boolean), ausentes, clientes, carga, fixacao });
+      });
       // colar números de contrato: marca os que estão em aberto
       $("[data-sim-marcar-colados]", form).addEventListener("click", () => {
         const texto = $("[data-sim-colar]", form).value.toUpperCase();
@@ -1868,7 +1993,7 @@ function abrirSimulacao({ fi, sim, clientes, especie, salvas: salvasIni, atual, 
       });
       busca.addEventListener("input", filtrar);
       [busca, nome].forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); }));
-      [tipo, esp, so].forEach((el) => el.addEventListener("change", filtrar));
+      [tipo, esp, so, fixSel].forEach((el) => el.addEventListener("change", filtrar));
       form.addEventListener("change", (e) => { if (e.target.name === "sim") contar(); });
       $("[data-sim-limpar]", form).addEventListener("click", () => marcar(new Set()));
       filtrar(); contar();
@@ -2052,7 +2177,8 @@ async function painelFisica(alvo, carga, ctx) {
     try {
       await prepararSim();
       abrirSimulacao({
-        fi: simFi, sim: estado.sim, clientes: simClientes, especie: estado.especie, salvas: estado.simSalvas, atual: estado.simSalva,
+        fi: simFi, sim: estado.sim, clientes: simClientes, especie: estado.especie, salvas: estado.simSalvas, atual: estado.simSalva, carga,
+        fixacao: await carregarFixacao(ctx),
         salvar: async (dados) => {
           const s = await ctx.api.salvarPositionSimulacao(dados);
           estado.simSalvas = [...estado.simSalvas.filter((x) => x.id !== s.id), s].sort((a, b) => a.nome.localeCompare(b.nome));
