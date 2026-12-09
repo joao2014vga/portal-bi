@@ -595,6 +595,8 @@ const PT = {
   "No CP contracts yet.": "Ainda não há contratos CP.", "Search contract, supplier, client…": "Buscar contrato, fornecedor, cliente…",
   "Source": "Origem", "Digisul + manual": "Digisul + manual", "Digisul only": "Só Digisul", "Included manually": "Incluídos manualmente",
   "Excluded ({n})": "Excluídos ({n})", "Excluded": "Excluído", "Client (alert)": "Cliente (alerta)", "B/L date": "Data do B/L",
+  "Client contract": "Contrato do cliente", "Stuffing date": "Data de estufagem", "Date fix": "Data da fixação", "Final client (alert)": "Cliente final (alerta)",
+  "Price fixed": "Preço fixado", "Fixation option": "Opção de fixação",
   "Value US$": "Valor US$", "Alert": "Alerta", "Restore": "Restaurar", "Remove": "Remover", "Exclude": "Excluir",
   "Exclude contract": "Excluir contrato", "Restore contract": "Restaurar contrato", "Remove manual inclusion": "Remover inclusão manual",
   "Remove this contract from the CP position? Digisul still shows the certificate; only the portal changes.":

@@ -289,25 +289,33 @@ export async function renderCert(link, alvo, ctx) {
     }));
     const tituloSel = (gs, mes) => `${cert.codigo} export sales · ${!gs.length ? "no month"
       : gs.length === mesesV.length && gs.length > 1 ? "all months" : gs.map((g) => (g.ym ? mes(g.ym) : "No date")).join(", ")}`;
+    // colunas como na planilha de vendas: Bags logo depois do contrato e, no fim, From BRC e Source
+    const MEIO = 13; // colunas entre Bags e From BRC
+    const dataC = (iso) => `<td class="nowrap">${iso ? esc(fmtData(String(iso).slice(0, 10))) : "—"}</td>`;
+    const dec = (v, casas) => (v == null || v === "" ? `<td class="num">—</td>` : `<td class="num ${v < 0 ? "neg" : ""}">${fmtN(v, casas ?? (Number.isInteger(Number(v)) ? 0 : 2))}</td>`);
     const conteudo = (gs) => {
       const todas = gs.flatMap((g) => g.linhas);
       const varios = gs.length > 1;
       const linhas = gs.flatMap((g) => [
-        ...(varios ? [`<tr class="cert-mes-grupo"><td colspan="6"><strong>${esc(rotMes(g.ym))}</strong> · ${fmtN(g.linhas.length)} <span>${g.linhas.length === 1 ? "contract" : "contracts"}</span></td>
-          ${num(soma(g.linhas, "_sacas"), true)}${num(soma(g.linhas, "_vinculado"))}<td></td></tr>`] : []),
-        ...g.linhas.map((r) => `<tr><td>${esc(r.contrato)}</td><td title="${esc(r.alertas ?? "")}">${esc(r._cliente ?? "—")}</td><td>${esc(r.importador ?? "—")}</td>
-          <td>${esc(r.padrao ?? "—")}</td><td class="cert-qual">${esc(r.qualidade ?? "—")}</td><td>${esc(rotMes(r._mes))}</td>${num(r._sacas ?? 0, true)}${num(r._vinculado ?? 0)}<td>${origem(r)}</td></tr>`),
+        ...(varios ? [`<tr class="cert-mes-grupo"><td class="nowrap"><strong>${esc(rotMes(g.ym))}</strong> · ${fmtN(g.linhas.length)} <span>${g.linhas.length === 1 ? "contract" : "contracts"}</span></td>
+          ${num(soma(g.linhas, "_sacas"), true)}<td colspan="${MEIO}"></td>${num(soma(g.linhas, "_vinculado"))}<td></td></tr>`] : []),
+        ...g.linhas.map((r) => `<tr><td class="nowrap">${esc(r.contrato)}</td>${num(r._sacas ?? 0, true)}<td class="nowrap">${esc(r.referencia || "—")}</td>
+          <td class="nowrap">${esc(rotMes(r._mes))}</td>${dataC(r.data_saida)}${dataC(r.data_bl)}${dataC(r.data_fix)}
+          <td class="cert-cli">${esc(r.alertas || r._cliente || "—")}</td><td>${esc(r.importador ?? "—")}</td><td>${esc(r.padrao ?? "—")}</td>
+          ${dec(r.lotes_a_fixar, 2)}${dec(r.vlr_fixado, 2)}${dec(r.diferencial)}<td>${esc(r.opcao_fix || "—")}</td>
+          <td class="cert-qual">${esc(r.qualidade ?? "—")}</td>${num(r._vinculado ?? 0)}<td>${origem(r)}</td></tr>`),
       ]);
       return resumo(todas.length, soma(todas, "_sacas")) + tabela(
-        [["Contract"], ["Client (alert)"], ["Importer"], ["Grade"], ["Quality"], ["Shipment"], ["Bags", true], ["From BRC", true], ["Source"]],
-        linhas, `${num(soma(todas, "_sacas"), true)}${num(soma(todas, "_vinculado"))}<td></td>`, 6);
+        [["Contract"], ["Bags", true], ["Client contract"], ["Shipment"], ["Stuffing date"], ["BL date"], ["Date fix"], ["Final client (alert)"],
+          ["Importer"], ["Grade"], ["Lots to fix", true], ["Price fixed", true], ["Diff", true], ["Fixation option"], ["Quality"], ["From BRC", true], ["Source"]],
+        linhas, `${num(soma(todas, "_sacas"), true)}<td colspan="${MEIO}"></td>${num(soma(todas, "_vinculado"))}<td></td>`, 1);
     };
     const botoesMes = () => `<button type="button" data-ym="*" class="${sel.size === mesesV.length ? "on" : ""}">All</button>${mesesV.map((m) =>
       `<button type="button" data-ym="${esc(m)}" class="${sel.has(m) ? "on" : ""}" aria-pressed="${sel.has(m)}">${esc(rotMes(m))}</button>`).join("")}`;
     const gs0 = grupos();
     const { form } = modal({
       titulo: tituloSel(gs0, (ym) => fmtMes(ym + "-01")),
-      largura: "modal-lg cert-modal-largo",
+      largura: "modal-lg cert-modal-vendas",
       corpo: `<div class="cert-vm-barra">
           <span class="muted">Shipment months</span>
           <div class="seg" id="certVmMeses" role="group" aria-label="Shipment months">${botoesMes()}</div>
@@ -1286,6 +1294,7 @@ const MES_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 const mesEn = (ym) => `${MES_EN[Number(ym.slice(5, 7)) - 1]}-${ym.slice(2, 4)}`;
 const COR_IMG = { texto: "#1b2e22", texto2: "#5a7a69", texto3: "#8aab97", borda: "#dde8e2", brand: "#2d4a3e", claro: "#e8f0ec", neg: "#c4291c", alerta: "#a35a00" };
 const quandoEn = (iso) => (iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
+const dataEn = (ymd) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`; // dd/mm/yyyy, como o en-GB das outras datas
 
 // Caixa fora da tela → PNG baixado (logo e fontes carregados antes da captura)
 async function baixarCaixa(caixa, nome) {
@@ -1309,22 +1318,33 @@ async function salvarImagemVendas(botao, d) {
     const cor = COR_IMG;
     const n = (v) => Math.round(Number(v) || 0).toLocaleString("en-US");
     const vazio = `<span style="color:${cor.texto3}">–</span>`;
-    const cel = (v, forte = false) => `<td style="text-align:right;padding:7px 12px;white-space:nowrap;${forte ? "font-weight:700;" : ""}">${Math.abs(v) < 0.5 ? vazio : n(v)}</td>`;
-    const txt = (v, extra = "") => `<td style="padding:7px 12px;${extra}">${esc(v ?? "—")}</td>`;
-    const th = (t, dir = false) => `<th style="text-align:${dir ? "right" : "left"};padding:8px 12px;font-size:11px;font-weight:600;color:${cor.texto2};text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid ${cor.borda};white-space:nowrap">${t}</th>`;
+    const P = "padding:7px 8px;vertical-align:top";
+    const cel = (v, forte = false) => `<td style="text-align:right;${P};white-space:nowrap;${forte ? "font-weight:700;" : ""}">${Math.abs(v) < 0.5 ? vazio : n(v)}</td>`;
+    const txt = (v, extra = "") => `<td style="${P};${extra}">${esc(v || "—")}</td>`;
+    const dataTxt = (iso) => txt(iso ? dataEn(String(iso).slice(0, 10)) : "", "white-space:nowrap");
+    const dec = (v, casas) => {
+      if (v == null || v === "") return txt("", "text-align:right");
+      const c = casas ?? (Number.isInteger(Number(v)) ? 0 : 2);
+      return `<td style="text-align:right;${P};white-space:nowrap;${v < 0 ? `color:${cor.neg};` : ""}">${Number(v).toLocaleString("en-US", { minimumFractionDigits: c, maximumFractionDigits: c })}</td>`;
+    };
+    const th = (t, dir = false) => `<th style="text-align:${dir ? "right" : "left"};padding:8px 8px;font-size:10.5px;font-weight:600;color:${cor.texto2};text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid ${cor.borda};white-space:nowrap;vertical-align:bottom">${t}</th>`;
+    const MEIO = 13; // colunas entre Bags e From BRC (as mesmas do modal)
     const varios = d.grupos.length > 1;
     const todas = d.grupos.flatMap((g) => g.linhas);
     const rot = (ym) => (ym ? mesEn(ym) : "No date");
     const corpo = d.grupos.map((g) => `${varios ? `<tr style="background:${cor.claro};border-top:1px solid ${cor.borda}">
-        <td colspan="6" style="padding:8px 12px;font-weight:700;color:${cor.brand}">${esc(rot(g.ym))} <span style="font-weight:400;color:${cor.texto2}">· ${g.linhas.length} contract${g.linhas.length === 1 ? "" : "s"}</span></td>
-        ${cel(soma(g.linhas, "_sacas"), true)}${cel(soma(g.linhas, "_vinculado"), true)}</tr>` : ""}
+        <td style="padding:8px 8px;font-weight:700;color:${cor.brand};white-space:nowrap">${esc(rot(g.ym))} <span style="font-weight:400;color:${cor.texto2}">· ${g.linhas.length} contract${g.linhas.length === 1 ? "" : "s"}</span></td>
+        ${cel(soma(g.linhas, "_sacas"), true)}<td colspan="${MEIO}"></td>${cel(soma(g.linhas, "_vinculado"), true)}</tr>` : ""}
       ${g.linhas.map((r) => `<tr style="border-top:1px solid ${cor.borda}">
-        ${txt(r.contrato, "white-space:nowrap")}${txt(r._cliente)}${txt(r.importador)}${txt(r.padrao, "white-space:nowrap")}
-        ${txt(r.qualidade, "font-size:11.5px;width:300px")}${txt(rot(r._mes), "white-space:nowrap")}${cel(r._sacas ?? 0, true)}${cel(r._vinculado ?? 0)}</tr>`).join("")}`).join("");
+        ${txt(r.contrato, "white-space:nowrap;font-weight:600")}${cel(r._sacas ?? 0, true)}${txt(r.referencia, "white-space:nowrap")}
+        ${txt(rot(r._mes), "white-space:nowrap")}${dataTxt(r.data_saida)}${dataTxt(r.data_bl)}${dataTxt(r.data_fix)}
+        ${txt(r.alertas || r._cliente, "font-size:11.5px;width:190px")}${txt(r.importador, "font-size:11.5px")}${txt(r.padrao, "white-space:nowrap")}
+        ${dec(r.lotes_a_fixar, 2)}${dec(r.vlr_fixado, 2)}${dec(r.diferencial)}${txt(r.opcao_fix)}
+        ${txt(r.qualidade, "font-size:11px;width:330px")}${cel(r._vinculado ?? 0)}</tr>`).join("")}`).join("");
     const resumoMeses = varios ? d.grupos.map((g) => `<span><strong>${esc(rot(g.ym))}</strong> ${n(soma(g.linhas, "_sacas"))}</span>`).join("") : "";
 
     caixa.setAttribute("data-sem-traducao", "");
-    caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:1100px;padding:24px;background:#f0f4f2;color:${cor.texto};font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.4`;
+    caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:1750px;padding:24px;background:#f0f4f2;color:${cor.texto};font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.4`;
     caixa.innerHTML = `
       <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px">
         <img src="assets/logo_brascof.png" alt="" style="height:40px">
@@ -1340,10 +1360,12 @@ async function salvarImagemVendas(botao, d) {
       </div>
       <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden">
         <table style="width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums">
-          <thead><tr>${th("Contract")}${th("Client (alert)")}${th("Importer")}${th("Grade")}${th("Quality")}${th("Shipment")}${th("Bags", true)}${th("From BRC", true)}</tr></thead>
+          <thead><tr>${th("Contract")}${th("Bags", true)}${th("Client contract")}${th("Shipment")}${th("Stuffing date")}${th("BL date")}${th("Date fix")}
+            ${th("Final client (alert)")}${th("Importer")}${th("Grade")}${th("Lots to fix", true)}${th("Price fixed", true)}${th("Diff", true)}${th("Fixation option")}
+            ${th("Quality")}${th("From BRC", true)}</tr></thead>
           <tbody>${corpo}</tbody>
-          <tfoot><tr style="border-top:2px solid ${cor.borda};font-weight:700;background:#f7faf8"><td colspan="6" style="padding:8px 12px">Total</td>
-            ${cel(soma(todas, "_sacas"), true)}${cel(soma(todas, "_vinculado"), true)}</tr></tfoot>
+          <tfoot><tr style="border-top:2px solid ${cor.borda};font-weight:700;background:#f7faf8"><td style="padding:8px 8px">Total</td>
+            ${cel(soma(todas, "_sacas"), true)}<td colspan="${MEIO}"></td>${cel(soma(todas, "_vinculado"), true)}</tr></tfoot>
         </table>
       </div>`;
     const meses = d.grupos.map((g) => rot(g.ym));

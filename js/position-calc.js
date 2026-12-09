@@ -965,6 +965,9 @@ export function certificadosDaApi(api) {
       bolsa: e["Bolsa"], valor_usd: e["Valor Contrato (US$)"], fixacao: e["Status Fixação"],
       padrao: e["Padrão"], qualidade: t(a.Qualidade), especie: e["Espécie"], safra: e["Safras"], incoterm: e["Incoterm"],
       certificado: e["Certificação"], lotes: t(a.lotes_entregues),
+      // colunas da planilha de vendas (modal e imagem das vendas do certificado)
+      data_saida: paraIso(e["Data Saída"]), data_fix: paraIso(e["Fixação"]), lotes_a_fixar: e["Lotes a Fixar"],
+      vlr_fixado: e["Vlr. Fixado"], opcao_fix: e["Opção de Fixação"],
     };
   }).filter(Boolean);
   return { cert_compras: compras, cert_vendas: vendas };

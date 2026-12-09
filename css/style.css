@@ -475,6 +475,13 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .cert-lista { max-height: 340px; margin: 10px 0; }
 .cert-lista th:not(.num) { text-align: left; }
 .modal.cert-modal-largo { max-width: min(1200px, 96vw); }
+/* vendas do certificado (clique no Long / short): quase a tela toda, com as colunas da planilha */
+.modal-bg:has(.cert-modal-vendas) { padding: 2vh 12px; }
+.modal.cert-modal-vendas { max-width: min(1800px, 98vw); }
+.cert-modal-vendas .pos-tabela { max-height: calc(96vh - 290px); min-height: 320px; }
+.cert-modal-vendas .tabela td, .cert-modal-vendas .tabela th { padding-left: 9px; padding-right: 9px; }
+.cert-modal-vendas .tabela td.cert-qual { min-width: 260px; max-width: 360px; font-size: 12px; }
+.cert-modal-vendas .tabela td.cert-cli { min-width: 170px; max-width: 240px; white-space: normal; font-size: 12.5px; }
 .tabela-num td.cert-qual { white-space: normal; min-width: 200px; max-width: 320px; }
 .cert-vm-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
 .cert-vm-barra .btn { margin-left: auto; }
