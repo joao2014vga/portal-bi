@@ -1447,15 +1447,22 @@ function dadosPeneira(fi, peneiras, estado, classes = new Map()) {
   const acumulado = {};
   for (const [col, v] of Object.entries(fluxo)) { let s = 0; acumulado[col] = v.map((y) => (s += y)); }
   const ordem = (a, b) => a.localeCompare(b, "en", { numeric: true });
-  const grupos = [...GRUPOS_PENEIRA.map(([g]) => g), SEM_CLASSE].map((g) => ({
+  const todasPeneiras = [...GRUPOS_PENEIRA.map(([g]) => g), SEM_CLASSE].map((g) => ({
     nome: g, qualidades: Object.keys(acumulado).filter((c) => grupoDe[c] === g && acumulado[c].some((v) => Math.abs(v) >= 0.5)).sort(ordem),
   })).filter((g) => g.qualidades.length);
+  // filtro de peneiras (várias): nenhuma marcada = todas, como o segmentador do Power BI;
+  // marcadas que não existem com os outros filtros são ignoradas (e, se nenhuma sobrar, vale todas)
+  const existentes = new Set(todasPeneiras.flatMap((g) => g.qualidades));
+  const peneirasSel = new Set([...(estado.peneirasSel ?? [])].filter((c) => existentes.has(c)));
+  const grupos = peneirasSel.size
+    ? todasPeneiras.map((g) => ({ ...g, qualidades: g.qualidades.filter((c) => peneirasSel.has(c)) })).filter((g) => g.qualidades.length)
+    : todasPeneiras;
   const totGrupo = (g, i) => g.qualidades.reduce((s, c) => s + acumulado[c][i], 0);
   const ym = meses.map((m) => m.slice(0, 7));
   let de = estado.de && ym.includes(estado.de) ? estado.de : ym.find((m) => m >= estado.mesRef) ?? ym[0];
   let ate = estado.ate && ym.includes(estado.ate) ? estado.ate : ym.at(-1);
   if (de > ate) [de, ate] = [ate, de];
-  return { conilon: estado.especie === "conilon", comp: true, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate, porCol, grupoDe, regraDe, ajustados, padroes, padrao, classes: classesLista.length > 1 ? classesLista : [], classe };
+  return { conilon: estado.especie === "conilon", comp: true, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate, porCol, grupoDe, regraDe, ajustados, padroes, padrao, classes: classesLista.length > 1 ? classesLista : [], classe, todasPeneiras, peneirasSel };
 }
 // legenda: que peneiras entraram em cada grupo (e as regras), para conferir e mudar rápido
 function legendaPeneiras(d) {
@@ -1530,6 +1537,28 @@ function ligarSoMes(m) {
   });
 }
 
+// filtro de várias peneiras (caixas de marcar por grupo); fica aberto enquanto se marca
+function filtroPeneiras(d, aberto) {
+  const sel = d.peneirasSel ?? new Set();
+  const resumo = !sel.size ? "Todas" : sel.size <= 2 ? [...sel].join(", ") : `${sel.size} selecionadas`;
+  const marca = sel.size ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : "";
+  const caixa = "display:flex;align-items:center;gap:6px;padding:3px 4px;cursor:pointer;font-weight:400;color:var(--texto);white-space:nowrap";
+  return `<details class="pbi-multi" data-pen-multi style="position:relative"${aberto ? " open" : ""}>
+    <summary class="pos-mes" style="list-style:none;cursor:pointer"><span>Peneiras</span>
+      <span${marca} data-pen-resumo style="display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid var(--borda);border-radius:8px;background:var(--sup);color:var(--texto);font-size:14px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(resumo)} <span aria-hidden="true" style="font-size:10px;color:var(--texto-2)">▼</span></span></summary>
+    <div style="position:absolute;z-index:30;top:40px;left:0;min-width:260px;max-height:420px;overflow:auto;background:var(--sup);border:1px solid var(--borda);border-radius:10px;box-shadow:var(--sombra-2);padding:8px 10px">
+      <div style="display:flex;gap:6px;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span class="muted" style="font-size:12px">Nenhuma marcada = todas</span>
+        <button type="button" class="btn btn-ghost" data-pen-limpar style="height:28px;padding:0 10px;font-size:12.5px"${sel.size ? "" : " disabled"}>Limpar</button></div>
+      ${d.todasPeneiras.map((g) => {
+        const n = g.qualidades.filter((c) => sel.has(c)).length;
+        return `<div style="border-top:1px solid var(--borda);padding-top:4px;margin-top:4px">
+          <label style="${caixa};font-weight:600"><input type="checkbox" data-pen-grupo="${esc(g.nome)}"${n === g.qualidades.length ? " checked" : ""}${n && n < g.qualidades.length ? " data-meio" : ""}> ${esc(g.nome)}</label>
+          <div style="padding-left:18px">${g.qualidades.map((c) => `<label style="${caixa}"><input type="checkbox" data-pen="${esc(c)}"${sel.has(c) ? " checked" : ""}> ${esc(c)}</label>`).join("")}</div></div>`;
+      }).join("")}
+    </div></details>`;
+}
+
 function matrizPorPadrao(f, estado, pen = null) {
   const conilon = estado.especie === "conilon";
   const temConilon = !!f.conilon;
@@ -1555,7 +1584,7 @@ function matrizPorPadrao(f, estado, pen = null) {
 
   return `<section class="pos-card pbi-fisica">
     <div class="pbi-topo">
-      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && (d.padrao || d.classe) ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">só ${esc(d.padrao || d.classe)}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
+      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && (d.padrao || d.classe) ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">só ${esc(d.padrao || d.classe)}</span>` : ""}${porPeneira && d.peneirasSel?.size ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)" title="${esc([...d.peneirasSel].join(", "))}">${d.peneirasSel.size <= 3 ? `peneiras: ${esc([...d.peneirasSel].join(" + "))}` : `${d.peneirasSel.size} peneiras`}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
       <div class="pbi-seg" role="group" aria-label="Components">${COMPS_FISICA.map(([k, rot]) =>
         `<button type="button" data-comp="${k}" class="${estado.comps.has(k) ? "on" : ""}" aria-pressed="${estado.comps.has(k)}" ${comp ? "" : "disabled"}>${esc(tr(rot).toUpperCase())}</button>`).join("")}</div>
       <div class="pbi-legenda"><span><i class="long"></i>LONG</span><span><i class="short"></i>SHORT</span><span><i class="nil"></i>NIL</span></div>
@@ -1565,7 +1594,8 @@ function matrizPorPadrao(f, estado, pen = null) {
       ${porPeneira && d.classes?.length ? `<label class="pos-mes" data-sem-traducao><span>Classificação</span><select id="pbiClassePen" aria-label="Filtrar por classificação"${d.classe ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
         <option value="">Todas</option>${d.classes.map((c) => `<option value="${esc(c)}"${c === d.classe ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>` : ""}
       ${porPeneira ? `<label class="pos-mes" data-sem-traducao><span>Padrão</span><select id="pbiPadraoPen" aria-label="Filtrar por padrão (BC)"${d.padrao ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
-        <option value="">Todos</option>${(d.padroes ?? []).map((p) => `<option value="${esc(p)}"${p === d.padrao ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>` : ""}
+        <option value="">Todos</option>${(d.padroes ?? []).map((p) => `<option value="${esc(p)}"${p === d.padrao ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>
+      ${filtroPeneiras(d, estado.penAberto)}` : ""}
       <label class="pos-mes"><span>From</span><select id="pbiDe" aria-label="From month">${opcoesMes(de)}</select></label>
       <label class="pos-mes"><span>To</span><select id="pbiAte" aria-label="To month">${opcoesMes(ate)}</select></label>
       <span class="pbi-maismenos">
@@ -2001,7 +2031,7 @@ async function painelFisica(alvo, carga, ctx) {
     comps: new Set(COMPS_FISICA.map(([k]) => k)), recolhidos: new Set(), especie: "arabica",
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
     // aba Por peneira: só admin e quem publica, e só na posição mais recente (a que guarda os contratos)
-    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico, padraoPen: "", classePen: "",
+    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico, padraoPen: "", classePen: "", peneirasSel: new Set(), penAberto: false,
     // simulação de retirar contratos: só o admin (só na memória desta tela)
     podeSimular: !!ctx.admin && !ctx.historico, sim: new Set(),
     // simulações salvas (banco, só admin) e a que está ligada (null = não salva)
@@ -2143,6 +2173,24 @@ async function painelFisica(alvo, carga, ctx) {
     $("[data-sim-escolher]", alvo)?.addEventListener("change", (e) => escolherSim(e.target.value));
     $("#pbiPadraoPen", alvo)?.addEventListener("change", (e) => { estado.padraoPen = e.target.value; desenhar(); });
     $("#pbiClassePen", alvo)?.addEventListener("change", (e) => { estado.classePen = e.target.value; estado.padraoPen = ""; desenhar(); });
+    // filtro de várias peneiras: cada marca redesenha e a lista continua aberta
+    const multi = $("[data-pen-multi]", alvo);
+    if (multi) {
+      multi.addEventListener("toggle", () => { estado.penAberto = multi.open; });
+      $$("input[data-meio]", multi).forEach((cx) => { cx.indeterminate = true; });
+      const atual = () => new Set(pen?.d?.peneirasSel ?? []);
+      $$("[data-pen]", multi).forEach((cx) => cx.addEventListener("change", () => {
+        const s = atual();
+        if (cx.checked) s.add(cx.dataset.pen); else s.delete(cx.dataset.pen);
+        estado.peneirasSel = s; desenhar();
+      }));
+      $$("[data-pen-grupo]", multi).forEach((cx) => cx.addEventListener("change", () => {
+        const s = atual(), g = pen?.d?.todasPeneiras.find((x) => x.nome === cx.dataset.penGrupo);
+        for (const c of g?.qualidades ?? []) { if (cx.checked) s.add(c); else s.delete(c); }
+        estado.peneirasSel = s; desenhar();
+      }));
+      $("[data-pen-limpar]", multi)?.addEventListener("click", () => { estado.peneirasSel = new Set(); desenhar(); });
+    }
     $("#pbiDe", alvo)?.addEventListener("change", (e) => { estado.de = e.target.value; desenhar(); });
     $("#pbiAte", alvo)?.addEventListener("change", (e) => { estado.ate = e.target.value; desenhar(); });
     // − / + 1 mês: mexe no fim do período
@@ -2156,6 +2204,15 @@ async function painelFisica(alvo, carga, ctx) {
     }));
   };
   desenhar();
+  // clique fora da lista de peneiras fecha a lista (sai sozinho quando a página troca)
+  const fecharPeneiras = (e) => {
+    if (!alvo.isConnected) { document.removeEventListener("click", fecharPeneiras); return; }
+    if (!estado.penAberto || e.target.closest?.("[data-pen-multi]")) return;
+    estado.penAberto = false;
+    const m = $("[data-pen-multi]", alvo);
+    if (m) m.open = false;
+  };
+  document.addEventListener("click", fecharPeneiras);
 }
 
 // Imagem da matriz por padrão: Arábica em cima e Conilon embaixo, com os filtros da tela
