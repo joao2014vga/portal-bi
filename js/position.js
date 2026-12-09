@@ -1403,18 +1403,36 @@ function partesPeneira(s) {
   return partes.map((p) => ({ nome: p.nome, pct: soma > 0 ? (p.pct ?? 0) / soma : 1 / partes.length, bruto: s, ajustado: !fecha && partes.length > 1 }));
 }
 // mesmo formato de dadosMatriz, com as peneiras como colunas e LTGB/MTGB/Low Grade como grupos
-function dadosPeneira(fi, peneiras, estado) {
+// classificação de cada padrão como na matriz por padrão (FC, GC, GRINDERS, LG…), pela ordem das colunas da planilha
+function classeDoPadrao(f, especie) {
+  const conilon = especie === "conilon";
+  const comp = conilon ? f.conilon : f.componentes;
+  const mapa = new Map();
+  const colunas = conilon ? null : f.qualidades?.colunas;
+  if (colunas && comp?.q) {
+    for (const g of gruposDaPlanilha(colunas, (c) => c in comp.q)) for (const q of g.qualidades) mapa.set(q, g.nome);
+  }
+  return mapa;
+}
+function dadosPeneira(fi, peneiras, estado, classes = new Map()) {
   const dados = fi?.[estado.especie === "conilon" ? "conilon" : "arabica"];
   if (!dados?.meses) return null;
   const ligados = estado.comps.size ? COMPS_FISICA.map(([k]) => k).filter((k) => estado.comps.has(k)) : COMPS_FISICA.map(([k]) => k);
   const comps = new Set(ligados.map((k) => COMPONENTES_FIS.indexOf(k)));
   const meses = dados.meses;
   const fluxo = {}, grupoDe = {}, regraDe = {}, porCol = {}, ajustados = new Map();
-  // filtro de padrão (BC): os padrões que existem na espécie; um que não existe aqui vale como "todos"
-  const padroes = [...new Set(dados.itens.map((x) => x[0]))].sort((a, b) => String(a).localeCompare(String(b), "en", { numeric: true }));
+  // filtro de classificação (FC, GC, GRINDERS, LG): as que existem na espécie, na ordem da matriz por padrão
+  const classeDe = (p) => classes.get(p) ?? "Outros";
+  const presentes = new Set(dados.itens.map((x) => classeDe(x[0])));
+  const classesLista = [...new Set([...classes.values(), "Outros"])].filter((c) => presentes.has(c));
+  const classe = classesLista.length > 1 && classesLista.includes(estado.classePen) ? estado.classePen : "";
+  // filtro de padrão (BC): os padrões da classificação escolhida; um que não existe aqui vale como "todos"
+  const padroes = [...new Set(dados.itens.filter((x) => !classe || classeDe(x[0]) === classe).map((x) => x[0]))]
+    .sort((a, b) => String(a).localeCompare(String(b), "en", { numeric: true }));
   const padrao = padroes.includes(estado.padraoPen) ? estado.padraoPen : "";
   for (const x of dados.itens) {
     if (!comps.has(x[1])) continue;
+    if (classe && classeDe(x[0]) !== classe) continue;
     if (padrao && x[0] !== padrao) continue;
     const bruto = peneiras[x[3]]?.get(x[4]) ?? null;
     for (const p of partesPeneira(bruto)) {
@@ -1437,7 +1455,7 @@ function dadosPeneira(fi, peneiras, estado) {
   let de = estado.de && ym.includes(estado.de) ? estado.de : ym.find((m) => m >= estado.mesRef) ?? ym[0];
   let ate = estado.ate && ym.includes(estado.ate) ? estado.ate : ym.at(-1);
   if (de > ate) [de, ate] = [ate, de];
-  return { conilon: estado.especie === "conilon", comp: true, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate, porCol, grupoDe, regraDe, ajustados, padroes, padrao };
+  return { conilon: estado.especie === "conilon", comp: true, ligados, meses, acumulado, grupos, totGrupo, ym, de, ate, porCol, grupoDe, regraDe, ajustados, padroes, padrao, classes: classesLista.length > 1 ? classesLista : [], classe };
 }
 // legenda: que peneiras entraram em cada grupo (e as regras), para conferir e mudar rápido
 function legendaPeneiras(d) {
@@ -1537,13 +1555,15 @@ function matrizPorPadrao(f, estado, pen = null) {
 
   return `<section class="pos-card pbi-fisica">
     <div class="pbi-topo">
-      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && d.padrao ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">só ${esc(d.padrao)}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
+      <div class="pbi-titulo"${porPeneira ? " data-sem-traducao" : ""}><strong>${porPeneira ? "POSIÇÃO LÍQUIDA ACUMULADA POR PENEIRA – SACAS DE 60 KG" : esc(tr("ACCUMULATED NET POSITION BY STANDARD – 60 KG BAGS"))}</strong> <span>${esc(formula)}</span>${porPeneira && (d.padrao || d.classe) ? ` <span class="tag" data-sem-traducao style="background:rgba(201,154,6,.15)">só ${esc(d.padrao || d.classe)}</span>` : ""}${estado.sim?.size ? ` <span class="tag tag-critico" data-sem-traducao>SIMULAÇÃO</span>` : ""}</div>
       <div class="pbi-seg" role="group" aria-label="Components">${COMPS_FISICA.map(([k, rot]) =>
         `<button type="button" data-comp="${k}" class="${estado.comps.has(k) ? "on" : ""}" aria-pressed="${estado.comps.has(k)}" ${comp ? "" : "disabled"}>${esc(tr(rot).toUpperCase())}</button>`).join("")}</div>
       <div class="pbi-legenda"><span><i class="long"></i>LONG</span><span><i class="short"></i>SHORT</span><span><i class="nil"></i>NIL</span></div>
     </div>
     <div class="pbi-topo pbi-topo-2">
       ${segVista}${segEspecie}
+      ${porPeneira && d.classes?.length ? `<label class="pos-mes" data-sem-traducao><span>Classificação</span><select id="pbiClassePen" aria-label="Filtrar por classificação"${d.classe ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
+        <option value="">Todas</option>${d.classes.map((c) => `<option value="${esc(c)}"${c === d.classe ? " selected" : ""}>${esc(c)}</option>`).join("")}</select></label>` : ""}
       ${porPeneira ? `<label class="pos-mes" data-sem-traducao><span>Padrão</span><select id="pbiPadraoPen" aria-label="Filtrar por padrão (BC)"${d.padrao ? ` style="border-color:#c99a06;background:rgba(201,154,6,.1)"` : ""}>
         <option value="">Todos</option>${(d.padroes ?? []).map((p) => `<option value="${esc(p)}"${p === d.padrao ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>` : ""}
       <label class="pos-mes"><span>From</span><select id="pbiDe" aria-label="From month">${opcoesMes(de)}</select></label>
@@ -1981,7 +2001,7 @@ async function painelFisica(alvo, carga, ctx) {
     comps: new Set(COMPS_FISICA.map(([k]) => k)), recolhidos: new Set(), especie: "arabica",
     mesRef: String(carga.data_ref ?? "").slice(0, 7), de: null, ate: null,
     // aba Por peneira: só admin e quem publica, e só na posição mais recente (a que guarda os contratos)
-    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico, padraoPen: "",
+    vista: "padrao", podePeneira: !!ctx.ve && !ctx.historico, padraoPen: "", classePen: "",
     // simulação de retirar contratos: só o admin (só na memória desta tela)
     podeSimular: !!ctx.admin && !ctx.historico, sim: new Set(),
     // simulações salvas (banco, só admin) e a que está ligada (null = não salva)
@@ -2061,7 +2081,7 @@ async function painelFisica(alvo, carga, ctx) {
     const minMes = minimizados.has("fisicaMes");
     const simAtiva = estado.sim.size > 0 && !!simFi;
     fTela = simAtiva ? fisicaSimulada(f, simFi, estado.sim) : f;
-    pen = estado.vista === "peneira" ? { d: penBase ? dadosPeneira(simAtiva ? fiSimulado(penBase.fi, estado.sim) : penBase.fi, penBase.peneiras, estado) : null, erro: penErro } : null;
+    pen = estado.vista === "peneira" ? { d: penBase ? dadosPeneira(simAtiva ? fiSimulado(penBase.fi, estado.sim) : penBase.fi, penBase.peneiras, estado, classeDoPadrao(f, estado.especie)) : null, erro: penErro } : null;
     alvo.innerHTML = `
     ${ctx.ve ? blocoAlertas("alertasFisica", [alertaSaldoAcima(saldoAcima), alertaForaMatriz(f.fora, estado.especie)]) : ""}
     ${simAtiva ? faixaSimulacao(simFi, estado.sim, simClientes, estado.simSalva) : ""}
@@ -2122,6 +2142,7 @@ async function painelFisica(alvo, carga, ctx) {
     });
     $("[data-sim-escolher]", alvo)?.addEventListener("change", (e) => escolherSim(e.target.value));
     $("#pbiPadraoPen", alvo)?.addEventListener("change", (e) => { estado.padraoPen = e.target.value; desenhar(); });
+    $("#pbiClassePen", alvo)?.addEventListener("change", (e) => { estado.classePen = e.target.value; estado.padraoPen = ""; desenhar(); });
     $("#pbiDe", alvo)?.addEventListener("change", (e) => { estado.de = e.target.value; desenhar(); });
     $("#pbiAte", alvo)?.addEventListener("change", (e) => { estado.ate = e.target.value; desenhar(); });
     // − / + 1 mês: mexe no fim do período
