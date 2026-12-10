@@ -652,6 +652,15 @@ async function criarApiSupabase() {
     },
     pararNotificacoes() { sb.removeAllChannels(); },
 
+    // ----------------------------------------------------------- Export & Domestic Sales (portal:sales-delivery)
+    // vendas de exportação e internas a entregar, do último sync do Digisul; null = sem acesso ao card
+    async vendasAEntregar() {
+      const { data, error } = await sb.rpc("bi_sales_delivery");
+      if (error) throw new Error(error.message);
+      if (!data) throw new Error("You do not have access to this dashboard.");
+      return data;
+    },
+
     // ----------------------------------------------------------- contratos futuros (seção 36)
     // Dashboard Brokers: tudo de cada corretor (compra e venda), ao vivo do Digisul pelo brascof-api
     async corretoresDigisul(fresco = false) {
