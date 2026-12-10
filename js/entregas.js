@@ -109,6 +109,30 @@ const CSS = `
   .dica b { display: block; font-weight: 700; color: var(--verde-2); margin-bottom: 2px; }
   .dica span { color: var(--texto-2, #5a7a69); }
   .dica.so-texto span { color: inherit; }
+  .dica em { display: block; margin-top: 6px; font-style: normal; font-size: 12px; color: var(--azul); }
+  /* balão fixo da situação (clique na etiqueta) */
+  #contratos .tag[data-i] { cursor: pointer; }
+  #contratos .tag[data-i]:hover, #contratos .tag[data-i]:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+  .pop { position: fixed; z-index: 1001; display: none; width: 380px; max-width: calc(100vw - 16px); overflow: auto; padding: 12px 14px 10px;
+    background: var(--sup, #fff); color: var(--texto, #1b2e22); border: 1px solid var(--borda, #dde8e2); border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(20,40,30,.24); font-size: 12.5px; line-height: 1.45; }
+  .pop.on { display: block; }
+  .pop-x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--texto-2, #5a7a69); padding: 2px 6px; }
+  .pop-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-right: 22px; margin-bottom: 4px; }
+  .pop-cab b { font-size: 14px; }
+  .pop-cab small { color: var(--texto-2, #5a7a69); }
+  .pop h4 { margin: 10px 0 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--texto-2, #5a7a69); }
+  .pop h5 { margin: 8px 0 2px; font-size: 12px; }
+  .pop p { margin: 0 0 4px; }
+  .pop ol { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 5px; }
+  .pop li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; align-items: start; }
+  .pop li i { font-style: normal; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; margin-top: 1px; }
+  .pop li.p-ok i { background: var(--ok-bg); color: var(--ok); }
+  .pop li.p-pend i { background: var(--suave-2); color: var(--texto-2, #5a7a69); }
+  .pop li.p-atraso i { background: var(--erro-bg); color: var(--erro); }
+  .pop li b { font-weight: 600; }
+  .pop li span { display: block; color: var(--texto-2, #5a7a69); font-size: 12px; }
+  .pop li.p-atraso span { color: var(--erro); }
 `;
 
 // balão em português: termo em inglês da tela → [termo em português, explicação]
@@ -259,7 +283,66 @@ const plural = (n, s) => `${n0(n)} ${s}${n === 1 ? "" : "s"}`;
 const ORDEM_FIX = ["Fixed", "Fixed price", "Partial", "Unfixed", "—"];
 const ORDEM_SIT = ["Late", "Shipped (not closed yet)", "Scheduled (logistics)", "To ship", "To deliver"];
 const tagFix = (f) => `<span class="tag ${{ "Fixed": "t-fixado", "Fixed price": "t-fixado", "Unfixed": "t-afixar", "Partial": "t-parcial" }[f] || "t-neutro"}">${esc(f)}</span>`;
-const tagSit = (s) => `<span class="tag ${{ "Late": "t-atrasado", "Shipped (not closed yet)": "t-embarcado", "Scheduled (logistics)": "t-prog" }[s] || "t-neutro"}">${esc(s)}</span>`;
+const CLS_SIT = { "Late": "t-atrasado", "Shipped (not closed yet)": "t-embarcado", "Scheduled (logistics)": "t-prog" };
+// i = posição do contrato em D: clicar na etiqueta abre o balão com o motivo e as etapas
+const tagSit = (s, i) => `<span class="tag ${CLS_SIT[s] || "t-neutro"}"${i != null ? ` data-i="${i}" tabindex="0" role="button"` : ""}>${esc(s)}</span>`;
+const MESES_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const mesPT = (k) => (k ? `${MESES_PT[+k.slice(5, 7) - 1]}/${k.slice(2, 4)}` : "—");
+const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const SIT_PT = { "Late": "Atrasado", "Shipped (not closed yet)": "Já embarcado (falta baixar)", "Scheduled (logistics)": "Programado na logística", "To ship": "A embarcar", "To deliver": "A entregar" };
+
+// Balão da situação (clique): por que está assim e em que ponto está a logística.
+// Etapas da logística do Digisul: booking → estufagem → contêiner vazio → contêiner cheio no
+// terminal (deadline do café) → NF de exportação → DU-E → embarque (BL).
+function htmlSituacao(r, hoje) {
+  const nota = (t) => `<p>${t}</p>`;
+  const passo = (estado, titulo, detalhe = "") => `<li class="p-${estado}"><i>${estado === "ok" ? "✓" : estado === "atraso" ? "!" : "○"}</i><div><b>${esc(titulo)}</b>${detalhe ? `<span>${detalhe}</span>` : ""}</div></li>`;
+  const d = (x) => esc(dataBR(x));
+  let motivo = "", ponto = "";
+  if (r.mk === "Domestic") {
+    const n = dias(r.emb, hoje);
+    motivo = r.sit === "Late" ? `A entrega estava prevista para <b>${d(r.emb)}</b>: ${n} ${n === 1 ? "dia" : "dias"} de atraso.`
+      : `Entrega prevista para <b>${d(r.emb)}</b>${n < 0 ? ` (daqui a ${-n} ${n === -1 ? "dia" : "dias"})` : ""}.`;
+    ponto = nota(`Entregue <b>${n0(r.ent || 0)}</b> de ${n0(r.tot ?? r.sc)} sacas · faltam <b>${n0(r.sc)}</b>.`);
+  } else {
+    const [yh, mh] = hoje.split("-").map(Number), [ye, me] = r.mes.split("-").map(Number);
+    const meses = yh * 12 + mh - (ye * 12 + me);
+    motivo = {
+      "Late": `O embarque do contrato era <b>${mesPT(r.mes)}</b>: ${meses} ${meses === 1 ? "mês" : "meses"} de atraso, e ainda não há BL.`,
+      "Shipped (not closed yet)": `Já tem BL, mas o saldo do contrato ainda não foi baixado no Digisul. Embarque do contrato: ${mesPT(r.mes)}.`,
+      "Scheduled (logistics)": `Embarque do contrato em <b>${mesPT(r.mes)}</b>, já na programação da logística.`,
+      "To ship": `Embarque do contrato em <b>${mesPT(r.mes)}</b>, ainda sem programação na logística.`,
+    }[r.sit] || "";
+    const saldo = nota(`Saldo a embarcar: <b>${n0(r.sc)}</b>${r.tot && r.tot !== r.sc ? ` de ${n0(r.tot)}` : ""} sacas.`);
+    if (!r.log?.length) {
+      ponto = saldo + nota(`Ainda não está na programação da logística${r.pc ? ` · previsão de carga no contrato: <b>${d(r.pc)}</b>${r.pc < hoje ? " (já passou)" : ""}` : ""}.`);
+    } else {
+      ponto = saldo + r.log.map((l, k) => {
+        const venceu = (x) => x && x < hoje;
+        const passos = [
+          l.booking ? passo("ok", `Booking ${l.booking}`, esc([l.navio, l.terminal && `terminal ${l.terminal}`, l.containers && `${n0(l.containers)} contêiner${l.containers === 1 ? "" : "es"}${l.tipo_container ? ` (${l.tipo_container})` : ""}`].filter(Boolean).join(" · ")))
+            : passo("pend", "Sem booking"),
+          passo(l.cheio ? "ok" : venceu(l.prev_carga) ? "atraso" : "pend", "Estufagem",
+            esc([l.prev_carga && `previsão de carga ${dataBR(l.prev_carga)}${!l.cheio && venceu(l.prev_carga) ? " (já passou)" : ""}`, l.estufagem].filter(Boolean).join(" · ")) || "sem previsão"),
+          passo(l.vazio ? "ok" : "pend", "Contêiner vazio retirado", l.vazio ? d(l.vazio) : "pendente"),
+          passo(l.cheio ? "ok" : venceu(l.dead_cafe) ? "atraso" : "pend", "Contêiner cheio no terminal",
+            l.cheio ? `entregue ${d(l.cheio)}` : l.dead_cafe ? `deadline do café ${d(l.dead_cafe)}${venceu(l.dead_cafe) ? " (já passou)" : ""}` : "pendente"),
+          passo(l.nfs ? "ok" : "pend", "Nota fiscal de exportação", l.nfs ? `${n0(l.nfs)} NF${l.nfs === 1 ? "" : "s"} emitida${l.nfs === 1 ? "" : "s"}` : "pendente"),
+          passo(l.due ? "ok" : "pend", "DU-E", l.due ? esc(l.due) : "pendente"),
+          passo(l.bl || l.data_bl ? "ok" : venceu(l.etd) ? "atraso" : "pend", "Embarque (BL)",
+            l.bl || l.data_bl ? esc([l.bl && `BL ${l.bl}`, l.data_bl && dataBR(l.data_bl)].filter(Boolean).join(" · "))
+              : l.etd ? `saída do navio prevista ${d(l.etd)}${venceu(l.etd) ? " (já passou)" : ""}` : "sem ETD"),
+          ...(l.eta ? [passo("pend", "Chegada no destino", `prevista ${d(l.eta)}`)] : []),
+        ];
+        return `${r.log.length > 1 ? `<h5>Embarque ${k + 1} de ${r.log.length}${l.sacas ? ` · ${n0(l.sacas)} sacas` : ""}</h5>` : ""}<ol>${passos.join("")}</ol>`;
+      }).join("");
+    }
+  }
+  return `<button type="button" class="pop-x" aria-label="Fechar">×</button>
+    <div class="pop-cab"><b>${esc(r.c)}</b>${tagSit(r.sit)}<small>${esc(SIT_PT[r.sit] || "")}</small></div>
+    ${motivo ? `<h4>Por que</h4>${nota(motivo)}` : ""}
+    <h4>Em que ponto está</h4>${ponto}`;
+}
 
 export async function renderEntregas(link, alvo, ctx) {
   alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> Loading sales from Digisul…</div>`;
@@ -291,7 +374,8 @@ export async function renderEntregas(link, alvo, ctx) {
       <div class="tab-wrap" style="max-height:none"><table id="resumo"></table></div>
       <p class="nota">Average diff weighted by bags. Export: price and diff in cts/lb. Domestic: price in R$/bag. "Fixed" includes domestic fixed-price contracts.</p>
     </section>
-    <div class="dica" id="dica" role="tooltip"></div>`;
+    <div class="dica" id="dica" role="tooltip"></div>
+    <div class="pop" id="pop" role="dialog" aria-label="Situação do contrato"></div>`;
   const $id = (i) => root.getElementById(i);
 
   // balão em português ao passar o mouse: colunas, filtros, opções, indicadores, etiquetas e
@@ -314,7 +398,7 @@ export async function renderEntregas(link, alvo, ctx) {
       if (el.scrollWidth > el.clientWidth + 1) { html = `<span>${esc(el.textContent)}</span>`; soTexto = true; }
     } else {
       const d = DICAS[chaveDica(el)];
-      if (d) html = `<b>${esc(d[0])}</b>${d[1] ? `<span>${esc(d[1])}</span>` : ""}`;
+      if (d) html = `<b>${esc(d[0])}</b>${d[1] ? `<span>${esc(d[1])}</span>` : ""}${el.matches(".tag[data-i]") ? "<em>Clique para ver o motivo e em que ponto está.</em>" : ""}`;
     }
     if (!html) { dica.classList.remove("on"); return; }
     dica.innerHTML = html;
@@ -333,12 +417,44 @@ export async function renderEntregas(link, alvo, ctx) {
     if (el) mostrarDica(el); else dica.classList.remove("on");
   });
   host.addEventListener("mouseleave", esconderDica);
-  host.addEventListener("wheel", esconderDica, { passive: true });
-  root.addEventListener("scroll", esconderDica, true);
+  host.addEventListener("wheel", (ev) => { esconderDica(); if (!ev.composedPath().includes(pop)) fecharSituacao(); }, { passive: true });
+  root.addEventListener("scroll", (ev) => { esconderDica(); if (ev.target !== pop) fecharSituacao(); }, true);
   root.addEventListener("click", esconderDica);
 
-  const D = (BASE.linhas ?? []).map((r0) => {
-    const r = { ...r0, mk: tr(T_MK, r0.mk), sit: tr(T_SIT, r0.sit), op: tr(T_OP, r0.op), bo: tr(T_BO, r0.bo), inc: tr(T_INC, r0.inc), un: tr(T_UN, r0.un) };
+  // balão fixo da situação: abre no clique da etiqueta, fecha no ×, fora dele, no Esc ou rolando a tabela
+  const pop = $id("pop");
+  let popDe = null;
+  const fecharSituacao = () => { pop.classList.remove("on"); popDe = null; };
+  const abrirSituacao = (tag) => {
+    const r = D[+tag.dataset.i];
+    if (!r) return;
+    if (popDe === r) { fecharSituacao(); return; }
+    popDe = r;
+    pop.innerHTML = htmlSituacao(r, BASE.hoje || new Date().toISOString().slice(0, 10));
+    pop.style.maxHeight = "";
+    pop.classList.add("on");
+    const t = tag.getBoundingClientRect(), w = pop.offsetWidth;
+    let h = pop.offsetHeight;
+    const x = Math.min(Math.max(8, t.left), innerWidth - w - 8);
+    const embaixo = innerHeight - t.bottom - 16, emcima = t.top - 16;
+    let y;
+    if (h <= embaixo) y = t.bottom + 8;
+    else if (h <= emcima) y = t.top - h - 8;
+    else { h = Math.max(embaixo, emcima); pop.style.maxHeight = `${h}px`; y = embaixo >= emcima ? t.bottom + 8 : 8; }
+    pop.style.left = `${x}px`;
+    pop.style.top = `${y}px`;
+  };
+  pop.addEventListener("click", (ev) => { if (ev.target.closest(".pop-x")) fecharSituacao(); });
+  const foraDaSituacao = (ev) => {
+    if (!host.isConnected) { document.removeEventListener("click", foraDaSituacao); return; }
+    const caminho = ev.composedPath();
+    if (!caminho.includes(pop) && !caminho.some((el) => el.matches?.(".tag[data-i]"))) fecharSituacao();
+  };
+  document.addEventListener("click", foraDaSituacao);
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && host.isConnected) fecharSituacao(); });
+
+  const D = (BASE.linhas ?? []).map((r0, _i) => {
+    const r = { ...r0, _i, mk: tr(T_MK, r0.mk), sit: tr(T_SIT, r0.sit), op: tr(T_OP, r0.op), bo: tr(T_BO, r0.bo), inc: tr(T_INC, r0.inc), un: tr(T_UN, r0.un) };
     r.mes = (r.emb || "").slice(0, 7); r.fix = rotFix(r.st); r.fmk = r.fm ? r.fm.slice(0, 7) : ""; r.cf = clienteFinal(r);
     return r;
   });
@@ -388,7 +504,7 @@ export async function renderEntregas(link, alvo, ctx) {
       { k: "pf", rot: "Final price", v: (r) => r.pf, n: 2 },
       { k: "un", rot: "Unit", v: (r) => r.un || "" },
       { k: "df", rot: "Fixation date", v: (r) => r.df || "", h: (r) => dataBR(r.df), csv: (r) => dataBR(r.df) },
-      { k: "sit", rot: "Status", v: (r) => r.sit, h: (r) => tagSit(r.sit) + (r.bl || r.nav ? `<span class="sub" data-full="${esc([r.nav, r.etd ? "ETD " + dataBR(r.etd) : "", r.bl].filter(Boolean).join(" · "))}">${esc(r.nav || r.bl)}</span>` : ""),
+      { k: "sit", rot: "Status", v: (r) => r.sit, h: (r) => tagSit(r.sit, r._i) + (r.bl || r.nav ? `<span class="sub" data-full="${esc([r.nav, r.etd ? "ETD " + dataBR(r.etd) : "", r.bl].filter(Boolean).join(" · "))}">${esc(r.nav || r.bl)}</span>` : ""),
         csv: (r) => [r.sit, r.nav, r.etd ? "ETD " + dataBR(r.etd) : "", r.bl].filter(Boolean).join(" · ") },
       { k: "inc", rot: "Incoterm / Mode", v: (r) => r.inc || "" },
       { k: "cert", rot: "Certification", v: (r) => r.cert || "", cl: "corta" },
@@ -509,6 +625,8 @@ export async function renderEntregas(link, alvo, ctx) {
 
   /* ---------- contratos (drill-down por mês) ---------- */
   $id("contratos").addEventListener("click", (ev) => {
+    const tg = ev.target.closest(".tag[data-i]");
+    if (tg) { esconderDica(); abrirSituacao(tg); return; }
     const g = ev.target.closest("tr[data-grupo]");
     if (g) { const m = g.dataset.grupo; estado.abertos.has(m) ? estado.abertos.delete(m) : estado.abertos.add(m); atualizar(); return; }
     const th = ev.target.closest("thead th[data-k]");
@@ -572,6 +690,7 @@ export async function renderEntregas(link, alvo, ctx) {
 
   /* ---------- tudo ---------- */
   function atualizar() {
+    fecharSituacao();
     const l = filtrar();
     for (const f of FILTROS) {
       const caixa = caixaFiltros.querySelector(`.ms[data-k="${f.k}"]`);
