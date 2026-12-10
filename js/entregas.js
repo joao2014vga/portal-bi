@@ -17,15 +17,15 @@ const CSS = `
   :host { --verde: #2d4a3e; --verde-2: #3f6b58; --ok: #1f7a4d; --ok-bg: #e7f6ee; --alerta: #a15c00; --alerta-bg: #fff4e0;
     --azul: #1f5fa8; --azul-bg: #e8f1fc; --erro: #b42318; --erro-bg: #fdecea; --sel: #c99a06;
     --suave: color-mix(in srgb, var(--verde) 7%, var(--sup, #fff)); --suave-2: color-mix(in srgb, var(--verde) 13%, var(--sup, #fff));
-    display: block; padding: 18px 24px 40px; font-size: 14px; line-height: 1.45; color: var(--texto, #1b2e22); }
+    display: block; padding: 18px 24px 40px; font-size: 13px; line-height: 1.4; color: var(--texto, #1b2e22); }
   * { box-sizing: border-box; }
-  .fonte { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--texto-2, #5a7a69); font-size: 13px; margin: 0 0 14px 2px; }
-  .card { background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+  .fonte { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--texto-2, #5a7a69); font-size: 12.5px; margin: 0 0 12px 2px; }
+  .card { background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--texto-2, #5a7a69); margin: 0; font-weight: 600; }
-  .filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .ms { position: relative; }
-  .ms > label, .busca > label { display: block; font-size: 12.5px; color: var(--texto-2, #5a7a69); margin: 0 0 3px 2px; font-weight: 600; }
-  .ms-btn { height: 38px; min-width: 140px; max-width: 220px; display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 0 10px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; background: var(--sup, #fff); color: inherit; font: inherit; cursor: pointer; }
+  .ms > label, .busca > label { display: block; font-size: 11.5px; color: var(--texto-2, #5a7a69); margin: 0 0 3px 2px; font-weight: 600; }
+  .ms-btn { height: 34px; min-width: 130px; max-width: 220px; display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 0 10px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; background: var(--sup, #fff); color: inherit; font: inherit; cursor: pointer; }
   .ms-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ms-btn i { font-style: normal; font-size: 9px; color: var(--texto-2, #5a7a69); }
   .ms.ativo .ms-btn { border-color: var(--sel); background: rgba(201,154,6,.1); font-weight: 600; }
@@ -44,46 +44,46 @@ const CSS = `
   .ms-lista label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lnk { border: 0; background: none; color: var(--azul); cursor: pointer; font: inherit; padding: 2px 4px; }
   .lnk:disabled { opacity: .4; cursor: default; }
-  .busca input { height: 38px; width: 260px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; padding: 0 10px; font: inherit; }
-  .btn { height: 38px; padding: 0 16px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; background: var(--sup, #fff); font: inherit; cursor: pointer; color: inherit; }
+  .busca input { height: 34px; width: 240px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; padding: 0 10px; font: inherit; }
+  .btn { height: 34px; padding: 0 14px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; background: var(--sup, #fff); font: inherit; cursor: pointer; color: inherit; }
   .btn:hover { background: var(--suave); }
   .btn-pri { background: var(--verde); color: #fff; border-color: var(--verde); }
   .btn-pri:hover { background: var(--verde-2); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .chips:empty { display: none; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; background: rgba(201,154,6,.13); border: 1px solid rgba(201,154,6,.4); border-radius: 999px; padding: 3px 5px 3px 11px; font-size: 13px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; background: rgba(201,154,6,.13); border: 1px solid rgba(201,154,6,.4); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; }
   .chip button { border: 0; background: none; cursor: pointer; font-size: 14px; line-height: 1; color: inherit; opacity: .7; padding: 0 4px; }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .kpi { background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); border-radius: 12px; padding: 14px 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .kpi { background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); border-radius: 12px; padding: 12px 14px; }
   .kpi small { display: block; color: var(--texto-2, #5a7a69); font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; font-weight: 600; }
-  .kpi strong { display: block; font-size: 24px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .kpi em { font-style: normal; color: var(--texto-2, #5a7a69); font-size: 12.5px; }
+  .kpi strong { display: block; font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi em { font-style: normal; color: var(--texto-2, #5a7a69); font-size: 12px; }
   .tab-wrap { overflow: auto; max-height: 70vh; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; }
   table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
-  th, td { padding: 8px 10px; border-bottom: 1px solid var(--borda, #edf1ee); text-align: left; vertical-align: middle; white-space: nowrap; }
-  #contratos td { font-size: 14px; line-height: 1.35; }
-  #contratos td.corta { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  th, td { padding: 3px 7px; border-bottom: 1px solid var(--borda, #edf1ee); text-align: left; vertical-align: middle; white-space: nowrap; }
+  #contratos td { font-size: 12.5px; line-height: 1.3; }
+  #contratos td.corta { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
   #contratos td.corta-l { max-width: 300px; overflow: hidden; text-overflow: ellipsis; color: var(--texto-2, #5a7a69); }
-  #contratos .sub { color: var(--texto-2, #5a7a69); font-size: 12px; margin-left: 4px; }
-  #contratos tr.grupo td { background: var(--suave); cursor: pointer; padding-top: 11px; padding-bottom: 11px; font-size: 14px; }
+  #contratos .sub { color: var(--texto-2, #5a7a69); font-size: 11px; margin-left: 4px; }
+  #contratos tr.grupo td { background: var(--suave); cursor: pointer; padding-top: 7px; padding-bottom: 7px; font-size: 13px; }
   #contratos tr.grupo:hover td, #contratos tr.grupo.aberto td { background: var(--suave-2); }
   #contratos tr.grupo td.n { font-weight: 700; }
-  .g-cab { display: flex; align-items: center; gap: 12px; }
+  .g-cab { display: flex; align-items: center; gap: 10px; }
   .g-seta { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--verde-2); font-size: 10px; transition: transform .15s; }
   tr.grupo.aberto .g-seta { transform: rotate(90deg); }
-  .g-mes { font-weight: 700; font-size: 16px; min-width: 64px; }
-  .pill { display: inline-block; padding: 2px 11px; border-radius: 999px; font-size: 13px; font-weight: 600; background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); color: var(--texto-2, #5a7a69); }
+  .g-mes { font-weight: 700; font-size: 14px; min-width: 58px; }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); color: var(--texto-2, #5a7a69); }
   .pill.exp { color: var(--azul); border-color: #cfe0f5; background: var(--azul-bg); }
   .pill.dom { color: var(--alerta); border-color: #f2dcb3; background: var(--alerta-bg); }
-  .g-fix { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texto-2, #5a7a69); font-weight: 600; }
-  #contratos tr.item td:first-child { padding-left: 40px; }
-  thead th { position: sticky; top: 0; z-index: 2; background: var(--verde); color: #fff; font-weight: 600; font-size: 13px; padding-top: 10px; padding-bottom: 10px; cursor: pointer; user-select: none; }
+  .g-fix { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--texto-2, #5a7a69); font-weight: 600; }
+  #contratos tr.item td:first-child { padding-left: 34px; }
+  thead th { position: sticky; top: 0; z-index: 2; background: var(--verde); color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; }
   thead th.ord::after { content: " ▲"; font-size: 9px; }
   thead th.ord.desc::after { content: " ▼"; }
   tfoot td { position: sticky; bottom: 0; background: var(--suave-2); font-weight: 700; border-top: 2px solid var(--borda, #b9cbbf); }
   td.n, th.n { text-align: right; }
   tbody tr.item:hover td { background: color-mix(in srgb, var(--verde) 4%, transparent); }
-  .tag { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
   .t-fixado, .t-prog { background: var(--ok-bg); color: var(--ok); }
   .t-afixar { background: var(--alerta-bg); color: var(--alerta); }
   .t-parcial, .t-embarcado { background: var(--azul-bg); color: var(--azul); }
@@ -95,13 +95,101 @@ const CSS = `
   #resumo tbody tr:hover td { background: var(--suave); }
   #resumo tbody tr.sel td { background: rgba(201,154,6,.14); }
   #resumo thead th { cursor: default; }
-  .barra { display: inline-block; width: 80px; height: 8px; border-radius: 4px; background: #f3dfb8; vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .barra { display: inline-block; width: 70px; height: 8px; border-radius: 4px; background: #f3dfb8; vertical-align: middle; margin-right: 6px; overflow: hidden; }
   .barra i { display: block; height: 100%; background: var(--ok); }
-  .g-fix .barra { width: 64px; height: 7px; margin: 0; }
+  .g-fix .barra { width: 56px; height: 6px; margin: 0; }
   .linha-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
   .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
-  .nota { font-size: 12.5px; color: var(--texto-2, #5a7a69); margin: 8px 0 0; }
+  .nota { font-size: 12px; color: var(--texto-2, #5a7a69); margin: 8px 0 0; }
+  /* balão em português (passar o mouse), no mesmo estilo do Shipment */
+  .dica { position: fixed; z-index: 1000; display: none; max-width: 340px; padding: 9px 12px; background: var(--sup, #fff); color: var(--texto, #1b2e22);
+    border: 1px solid var(--borda, #dde8e2); border-radius: 10px; box-shadow: 0 8px 24px rgba(20,40,30,.18); font-size: 12.5px; line-height: 1.45;
+    pointer-events: none; white-space: normal; text-transform: none; letter-spacing: normal; font-weight: 400; text-align: left; }
+  .dica.on { display: block; }
+  .dica b { display: block; font-weight: 700; color: var(--verde-2); margin-bottom: 2px; }
+  .dica span { color: var(--texto-2, #5a7a69); }
+  .dica.so-texto span { color: inherit; }
 `;
+
+// balão em português: termo em inglês da tela → [termo em português, explicação]
+const DICAS = {
+  // colunas, filtros e indicadores
+  "Shipment": ["Embarque", "Exportação: mês de embarque do contrato. Mercado interno: data prevista de entrega, dentro do mês."],
+  "Shipment month": ["Mês de embarque", "Exportação: mês de embarque. Mercado interno: mês da data prevista de entrega."],
+  "Month": ["Mês", "Mês de embarque (exportação) ou de entrega (mercado interno)."],
+  "Market": ["Mercado", "Exportação ou mercado interno."],
+  "Contract": ["Contrato", "Número do contrato de venda no Digisul."],
+  "Contracts": ["Contratos", "Quantidade de contratos de venda com saldo a entregar."],
+  "Issue date": ["Emissão", "Data de emissão do contrato."],
+  "PH/PO": ["PH/PO", "Referência do contrato no cliente."],
+  "Client / Importer": ["Cliente / Importador", "Quem compra da Brascof: o importador na exportação, o cliente no mercado interno."],
+  "End client": ["Cliente final", "Para quem o café vai. Exportação: o Alerta do Digisul (sem alerta: PH = HACOFCO, P0/P6 = AMCOF), agrupado como no Dashboard Sales — tudo de Starbucks vira STARBUCKS. Mercado interno: o próprio cliente."],
+  "Alert (Digisul)": ["Alerta (Digisul)", "Texto original do campo Alerta do contrato no Digisul."],
+  "Grade": ["Padrão", "Padrão do café (BC2, BC5…)."],
+  "Screen size": ["Peneira", "Peneira do café do contrato."],
+  "Bags": ["Sacas", "Sacas de 60 kg que faltam entregar (saldo do contrato)."],
+  "Bags to deliver": ["Sacas a entregar", "Saldo a entregar, em sacas de 60 kg."],
+  "Fixation": ["Fixação", "Situação da fixação do preço na bolsa."],
+  "Fix. option": ["Opção de fixação", "Quem decide quando fixar o preço."],
+  "Fixation option": ["Opção de fixação", "Quem decide quando fixar o preço: exportador, importador, vendedor ou comprador."],
+  "Lots": ["Lotes", "Lotes de bolsa do contrato."],
+  "Lots to fix": ["Lotes a fixar", "Lotes que ainda não foram fixados na bolsa."],
+  "Exchange / month": ["Bolsa / mês", "Bolsa (NY ou Londres) e mês do contrato futuro usado para fixar."],
+  "Futures month": ["Mês da bolsa", "Mês do contrato futuro usado para fixar o preço."],
+  "Fixed futures price": ["Preço fixado na bolsa", "Preço da bolsa já fixado, em cts/lb."],
+  "Diff": ["Diferencial", "Diferencial sobre a bolsa (exportação em cts/lb)."],
+  "Final price": ["Preço final", "Preço final do contrato: exportação em cts/lb, mercado interno em R$/saca. Vazio = ainda sem preço."],
+  "Unit": ["Unidade", "Unidade do preço: cts/lb (centavos de dólar por libra-peso) ou R$/saca."],
+  "Fixation date": ["Data da fixação", "Dia em que o preço foi fixado."],
+  "Status": ["Situação", "Atrasado, já embarcado (falta baixar), programado na logística, a embarcar ou a entregar. Ao lado: navio ou BL, quando houver."],
+  "Incoterm / Mode": ["Incoterm / Modalidade", "Exportação: incoterm (FOB…). Mercado interno: modalidade (Normal ou Futuro)."],
+  "Certification": ["Certificação", "Certificações do contrato (EUDR, C.A.F.E. Practices…)."],
+  "Quality": ["Qualidade", "Descrição da qualidade do contrato."],
+  "Broker": ["Corretor", "Corretor da venda no Digisul. Só aparece para quem tem acesso ao Dashboard Brokers."],
+  "Fixed": ["Fixado", "Preço totalmente fixado na bolsa. Nos totais, inclui as vendas internas de preço fixo."],
+  "Unfixed": ["A fixar", "Nenhum lote fixado ainda."],
+  "Avg diff": ["Diferencial médio", "Média ponderada pelas sacas. Número grande: exportação; embaixo: mercado interno."],
+  "Late": ["Atrasados", "Exportação: o mês de embarque já passou e não há BL. Mercado interno: a data de entrega já passou."],
+  "Export bags": ["Sacas exportação", "Sacas a entregar das vendas de exportação."],
+  "Domestic bags": ["Sacas mercado interno", "Sacas a entregar das vendas internas."],
+  "Total bags": ["Sacas total", "Exportação + mercado interno."],
+  "Fixed (bags)": ["Fixado (sacas)", "Sacas com preço fixado, inclusive as vendas internas de preço fixo."],
+  "Unfixed (bags)": ["A fixar (sacas)", "Sacas sem nenhum lote fixado."],
+  "% fixed": ["% fixado", "Parte das sacas que já tem preço fixado."],
+  "% Fixed": ["% fixado", "Parte das sacas do mês que já tem preço fixado."],
+  "Avg diff export": ["Diferencial médio exportação", "Média ponderada pelas sacas, em cts/lb."],
+  "Avg diff domestic": ["Diferencial médio mercado interno", "Média ponderada pelas sacas."],
+  "Priced": ["Com preço", "Contratos que já têm preço final."],
+  "Total": ["Total", "Soma de tudo o que está filtrado."],
+  "Search contract, PH/PO, client, quality": ["Procurar", "Contrato, PH/PO, cliente, cliente final, qualidade, padrão ou peneira. Procurando, os meses abrem sozinhos."],
+  "Expand all months": ["Abrir todos os meses", "Mostra os contratos de todos os meses."],
+  "Collapse all": ["Fechar todos", "Volta a mostrar só a linha de cada mês."],
+  "Download CSV (filtered)": ["Baixar CSV", "Baixa os contratos filtrados, para abrir no Excel."],
+  "Clear filters": ["Limpar filtros", "Tira todos os filtros e a procura."],
+  "Select visible": ["Marcar os visíveis", "Marca todos os itens que aparecem na lista."],
+  "Clear": ["Limpar", "Desmarca tudo neste filtro."],
+  // valores
+  "Export": ["Exportação", "Vendas de exportação."],
+  "Domestic": ["Mercado interno", "Vendas internas."],
+  "Shipped (not closed yet)": ["Já embarcado (falta baixar)", "Tem BL na logística, mas o saldo do contrato ainda não foi baixado no Digisul."],
+  "Scheduled (logistics)": ["Programado na logística", "O contrato já está na programação da logística (navio/ETD), ainda sem BL."],
+  "To ship": ["A embarcar", "Exportação dentro do prazo, ainda sem programação na logística."],
+  "To deliver": ["A entregar", "Venda interna dentro do prazo de entrega."],
+  "Fixed price": ["Preço fixo", "Venda interna fechada com preço fixo em R$/saca."],
+  "Partial": ["Parcial", "Parte dos lotes já fixada."],
+  "Exporter": ["Exportador", "A Brascof decide quando fixar."],
+  "Importer": ["Importador", "O importador decide quando fixar."],
+  "Seller": ["Vendedor", "O vendedor decide quando fixar."],
+  "Buyer": ["Comprador", "O comprador decide quando fixar."],
+  "Forward": ["Futuro", "Venda interna na modalidade Futuro."],
+  "Normal": ["Normal", "Venda interna na modalidade Normal."],
+  "London": ["Londres", "Bolsa de Londres."],
+  "NY": ["NY", "Bolsa de Nova York."],
+  "R$/bag": ["R$/saca", "Reais por saca de 60 kg."],
+  "cts/lb": ["cts/lb", "Centavos de dólar por libra-peso."],
+  "No broker": ["Sem corretor", "Venda sem corretor no Digisul."],
+  "No end client": ["Sem cliente final", "Contrato sem Alerta nem referência que indique o cliente final."],
+};
 
 // textos que vêm do Digisul em português → inglês do portal
 const T_MK = { "Exportação": "Export", "Interno": "Domestic" };
@@ -202,8 +290,52 @@ export async function renderEntregas(link, alvo, ctx) {
       <div class="linha-topo"><h2>Summary by month</h2><span class="muted" style="font-size:12px">Click a month to filter (you can pick several).</span></div>
       <div class="tab-wrap" style="max-height:none"><table id="resumo"></table></div>
       <p class="nota">Average diff weighted by bags. Export: price and diff in cts/lb. Domestic: price in R$/bag. "Fixed" includes domestic fixed-price contracts.</p>
-    </section>`;
+    </section>
+    <div class="dica" id="dica" role="tooltip"></div>`;
   const $id = (i) => root.getElementById(i);
+
+  // balão em português ao passar o mouse: colunas, filtros, opções, indicadores, etiquetas e
+  // valores traduzidos; nos textos cortados (cliente, alerta, qualidade…), o texto inteiro
+  const dica = $id("dica");
+  let sobre = null;
+  const ALVOS = ".ms-lista label, .ms > label, .busca > label, .kpi small, .tag, .pill, .g-fix, .sub, button, th, td";
+  const chaveDica = (el) => {
+    if (el.matches(".ms-lista label")) return el.querySelector("span")?.textContent.trim();
+    const t = el.textContent.replace(/\s+/g, " ").trim();
+    if (el.matches(".pill")) return t.replace(/^[\d.]+\s+/, "").replace(/^Contract$/, "Contracts");
+    if (el.matches(".g-fix")) return "% Fixed";
+    return t;
+  };
+  const esconderDica = () => { dica.classList.remove("on"); sobre = null; };
+  const mostrarDica = (el) => {
+    let html = "", soTexto = false;
+    if (el.matches(".sub[data-full]")) { html = `<span>${esc(el.dataset.full)}</span>`; soTexto = true; }
+    else if (el.matches("td.corta, td.corta-l")) {
+      if (el.scrollWidth > el.clientWidth + 1) { html = `<span>${esc(el.textContent)}</span>`; soTexto = true; }
+    } else {
+      const d = DICAS[chaveDica(el)];
+      if (d) html = `<b>${esc(d[0])}</b>${d[1] ? `<span>${esc(d[1])}</span>` : ""}`;
+    }
+    if (!html) { dica.classList.remove("on"); return; }
+    dica.innerHTML = html;
+    dica.classList.toggle("so-texto", soTexto);
+    dica.classList.add("on");
+    const r = el.getBoundingClientRect(), w = dica.offsetWidth, h = dica.offsetHeight;
+    const x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+    const y = r.bottom + 8 + h > innerHeight - 8 ? r.top - h - 8 : r.bottom + 8;
+    dica.style.left = `${x}px`;
+    dica.style.top = `${Math.max(8, y)}px`;
+  };
+  root.addEventListener("mouseover", (ev) => {
+    const el = ev.target.closest?.(ALVOS);
+    if (el === sobre) return;
+    sobre = el;
+    if (el) mostrarDica(el); else dica.classList.remove("on");
+  });
+  host.addEventListener("mouseleave", esconderDica);
+  host.addEventListener("wheel", esconderDica, { passive: true });
+  root.addEventListener("scroll", esconderDica, true);
+  root.addEventListener("click", esconderDica);
 
   const D = (BASE.linhas ?? []).map((r0) => {
     const r = { ...r0, mk: tr(T_MK, r0.mk), sit: tr(T_SIT, r0.sit), op: tr(T_OP, r0.op), bo: tr(T_BO, r0.bo), inc: tr(T_INC, r0.inc), un: tr(T_UN, r0.un) };
@@ -256,7 +388,7 @@ export async function renderEntregas(link, alvo, ctx) {
       { k: "pf", rot: "Final price", v: (r) => r.pf, n: 2 },
       { k: "un", rot: "Unit", v: (r) => r.un || "" },
       { k: "df", rot: "Fixation date", v: (r) => r.df || "", h: (r) => dataBR(r.df), csv: (r) => dataBR(r.df) },
-      { k: "sit", rot: "Status", v: (r) => r.sit, h: (r) => tagSit(r.sit) + (r.bl || r.nav ? `<span class="sub" title="${esc([r.nav, r.etd ? "ETD " + dataBR(r.etd) : "", r.bl].filter(Boolean).join(" · "))}">${esc(r.nav || r.bl)}</span>` : ""),
+      { k: "sit", rot: "Status", v: (r) => r.sit, h: (r) => tagSit(r.sit) + (r.bl || r.nav ? `<span class="sub" data-full="${esc([r.nav, r.etd ? "ETD " + dataBR(r.etd) : "", r.bl].filter(Boolean).join(" · "))}">${esc(r.nav || r.bl)}</span>` : ""),
         csv: (r) => [r.sit, r.nav, r.etd ? "ETD " + dataBR(r.etd) : "", r.bl].filter(Boolean).join(" · ") },
       { k: "inc", rot: "Incoterm / Mode", v: (r) => r.inc || "" },
       { k: "cert", rot: "Certification", v: (r) => r.cert || "", cl: "corta" },
@@ -295,7 +427,7 @@ export async function renderEntregas(link, alvo, ctx) {
     const termo = caixa.querySelector("input").value.trim().toLowerCase();
     const lista = opcoes(f).filter((o) => !termo || (f.fmt ? f.fmt(o.v) : o.v).toLowerCase().includes(termo));
     const el = caixa.querySelector(".ms-lista"), rolagem = el.scrollTop;
-    el.innerHTML = lista.map((o) => `<label class="${o.n ? "" : "zero"}"><input type="checkbox" value="${esc(o.v)}"${sel.has(o.v) ? " checked" : ""}><span title="${esc(f.fmt ? f.fmt(o.v) : o.v)}">${esc(f.fmt ? f.fmt(o.v) : o.v)}</span><b>${o.n}</b></label>`).join("") || `<p class="muted" style="padding:6px">Nothing found.</p>`;
+    el.innerHTML = lista.map((o) => `<label class="${o.n ? "" : "zero"}"><input type="checkbox" value="${esc(o.v)}"${sel.has(o.v) ? " checked" : ""}><span>${esc(f.fmt ? f.fmt(o.v) : o.v)}</span><b>${o.n}</b></label>`).join("") || `<p class="muted" style="padding:6px">Nothing found.</p>`;
     el.scrollTop = rolagem;
     caixa.querySelector("[data-limpar]").disabled = !sel.size;
   };
@@ -400,7 +532,7 @@ export async function renderEntregas(link, alvo, ctx) {
     const v = c.v(r);
     if (c.h) return `<td class="${c.cl || ""}">${c.h(r)}</td>`;
     if (c.n != null) return `<td class="n${v < 0 ? " neg" : ""}">${c.n ? n2(v) : n0(v)}</td>`;
-    return `<td class="${c.cl || ""}"${c.cl && v ? ` title="${esc(v)}"` : ""}>${esc(v)}</td>`;
+    return `<td class="${c.cl || ""}">${esc(v)}</td>`;
   };
   // uma linha por mês com os totais; clicando, abre os contratos do mês
   // (com um mês só no filtro, ou procurando um contrato, já abre direto)
