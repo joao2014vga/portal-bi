@@ -1782,7 +1782,7 @@ function tabelaAusentes(ausentes) {
 // janela da simulação: escolher contratos, salvar com nome, carregar uma salva, nova, apagar
 // imagem (PNG) dos contratos marcados na simulação: nome, data da posição, lista e efeito no total
 // a imagem sai em inglês (vai para fora); a janela continua em português
-const EN_FIX = { "Fixado": "Fixed", "Parcial": "Partial", "A fixar": "To fix" };
+const EN_FIX = { "Fixado": "Fixed", "Parcial": "Partial", "A fixar": "To fix", "Preço fixo": "Fixed price" };
 const EN_OPCAO = { "exportador": "Exporter", "importador": "Importer", "vendedor": "Seller", "comprador": "Buyer" };
 const EN_TIPO = { c: ["Total purchases", "contract", "contracts"], v: ["Total export sales", "contract", "contracts"], i: ["Total domestic sales", "contract", "contracts"] };
 async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], clientes, carga, fixacao = new Map() }) {
@@ -1797,7 +1797,8 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
     const td = (txt, extra = "") => `<td style="padding:6px 10px;border-top:1px solid ${cor.borda};${extra}">${txt}</td>`;
     const num = (v, forte) => td(numPbi(v), `text-align:right;white-space:nowrap;${v < -0.5 ? `color:${cor.short};` : ""}${forte ? "font-weight:700;" : ""}`);
     const fixTd = (fx) => {
-      const rot = rotFixacao(fx), [c, fundo] = COR_FIX[rot] ?? [cor.texto2, "transparent"];
+      const rot0 = rotFixacao(fx), rot = rot0 === "—" && fx && !(Number(fx.lotesAFixar) > 0) ? "Preço fixo" : rot0;
+      const [c, fundo] = COR_FIX[rot] ?? (rot === "Preço fixo" ? COR_FIX["Fixado"] : [cor.texto2, "transparent"]);
       const dif = Number(fx?.dif);
       return `${td(`<span style="display:inline-block;padding:1px 8px;border-radius:10px;font-weight:600;color:${c};background:${fundo}">${esc(EN_FIX[rot] ?? rot)}</span>`, "white-space:nowrap")}
         ${td(fx?.dataFix ? esc(fmtData(fx.dataFix)) : "—", "white-space:nowrap")}${td(fmtDec(fx?.lotesAFixar), "text-align:right")}
@@ -1806,18 +1807,38 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
     };
     const ordemTipo = Object.keys(ROT_TIPO_SIM);
     const ls = [...contratos].sort((a, b) => ordemTipo.indexOf(a.tipo) - ordemTipo.indexOf(b.tipo) || String(a.chave).localeCompare(String(b.chave), "en", { numeric: true }));
-    // totais: por tipo (sacas) e efeito por espécie
-    const porTipo = ordemTipo.map((t) => [t, ls.filter((c) => c.tipo === t)]).filter(([, l]) => l.length);
-    const ef = { "Arábica": 0, "Conilon": 0 };
-    for (const c of ls) ef[[...c.esp][0]] -= c.v;
+    // efeito por espécie (no total e em cada quadro)
     const espEn = { "Arábica": "Arabica", "Conilon": "Conilon" };
-    const efTxt = Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${espEn[e]} <b style="color:${v < 0 ? cor.short : cor.long}">${fmtEfeito(v)}</b> bags`).join(" · ") || "0 bags";
-    const linhas = ls.map((c) => `<tr>${td(esc(c.chave), "font-weight:600;white-space:nowrap")}${td(esc(fixacao.get(c.k)?.ref ?? "—"), "white-space:nowrap")}${td(esc(c.parceiro ?? "—"))}${td(esc(c.tipo === "v" ? clientes.get(c.chave) ?? "—" : "—"))}
-      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoEn(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}${td(esc(fixacao.get(c.k)?.alerta ?? "—"), "min-width:180px;max-width:320px")}</tr>`).join("");
-    const totais = porTipo.map(([t, l]) => {
-      const s = l.reduce((a, c) => a + c.v, 0);
-      return `<tr style="background:#f6f9f7"><td colspan="2" style="padding:6px 10px;border-top:1px solid ${cor.borda};white-space:nowrap"><b>${EN_TIPO[t][0]}</b> · ${fmtN(l.length)} ${l.length === 1 ? EN_TIPO[t][1] : EN_TIPO[t][2]}</td><td colspan="4" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length + 1}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
+    const efeitoTxt = (l) => {
+      const ef = { "Arábica": 0, "Conilon": 0 };
+      for (const c of l) ef[[...c.esp][0]] -= c.v;
+      return Object.entries(ef).filter(([, v]) => Math.abs(v) >= 0.5).map(([e, v]) => `${espEn[e]} <b style="color:${v < 0 ? cor.short : cor.long}">${fmtEfeito(v)}</b> bags`).join(" · ") || "0 bags";
+    };
+    const efTxt = efeitoTxt(ls);
+    const linha = (c) => `<tr>${td(esc(c.chave), "font-weight:600;white-space:nowrap")}${td(esc(fixacao.get(c.k)?.ref ?? "—"), "white-space:nowrap")}${td(esc(c.parceiro ?? "—"))}${td(esc(c.tipo === "v" ? clientes.get(c.chave) ?? "—" : "—"))}
+      ${td(esc([...c.padroes].join(", ")))}${td(esc(periodoEn(c)), "white-space:nowrap")}${num(Math.abs(c.v))}${num(-c.v, true)}${fixTd(fixacao.get(c.k))}${td(esc(fixacao.get(c.k)?.alerta ?? "—"), "min-width:180px;max-width:320px")}</tr>`;
+    const totaisDe = (l) => ordemTipo.map((t) => [t, l.filter((c) => c.tipo === t)]).filter(([, x]) => x.length).map(([t, x]) => {
+      const s = x.reduce((a, c) => a + c.v, 0);
+      return `<tr style="background:#f6f9f7"><td colspan="2" style="padding:6px 10px;border-top:1px solid ${cor.borda};white-space:nowrap"><b>${EN_TIPO[t][0]}</b> · ${fmtN(x.length)} ${x.length === 1 ? EN_TIPO[t][1] : EN_TIPO[t][2]}</td><td colspan="4" style="border-top:1px solid ${cor.borda}"></td>${num(Math.abs(s), true)}${num(-s, true)}<td colspan="${CAB_FIXACAO.length + 1}" style="border-top:1px solid ${cor.borda}"></td></tr>`;
     }).join("");
+    // dois quadros: os fixados e os a fixar (os parciais ainda têm lotes a fixar: vão no segundo)
+    // sem situação no Digisul = preço fixo (tem preço e nenhum lote a fixar): vai com os fixados
+    const ehAFixar = (c) => { const fx = fixacao.get(c.k), rot = rotFixacao(fx); return rot === "A fixar" || rot === "Parcial" || Number(fx?.lotesAFixar) > 0; };
+    const fixados = ls.filter((c) => !ehAFixar(c));
+    const aFixar = ls.filter(ehAFixar);
+    const temParcial = aFixar.some((c) => rotFixacao(fixacao.get(c.k)) === "Parcial");
+    const cabTabela = `<thead><tr>${th("Contract")}${th("Client contract")}${th("Counterparty")}${th("Final client")}${th("Grade")}${th("Period")}${th("Bags", true)}${th("Effect if removed", true)}
+      ${th("Fixation")}${th("Date fix")}${th("Lots to fix", true)}${th("Price fixed", true)}${th("Diff", true)}${th("Futures month")}${th("Fixation option")}${th("Alert")}</tr></thead>`;
+    const quadro = (titulo, [c, fundo], l) => `
+      <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:14px">
+        <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:9px 12px;background:${fundo};border-bottom:1px solid ${cor.borda}">
+          <span style="font-size:15px;font-weight:700;color:${c}">${titulo}</span>
+          <span style="color:${cor.texto2}">${fmtN(l.length)} ${l.length === 1 ? "contract" : "contracts"} · ${fmtN(Math.round(l.reduce((a, x) => a + Math.abs(x.v), 0)))} bags · effect: ${efeitoTxt(l)}</span>
+        </div>
+        ${l.length ? `<table style="border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums">${cabTabela}
+          <tbody>${l.map(linha).join("")}${totaisDe(l)}</tbody></table>`
+          : `<div style="padding:10px 12px;color:${cor.texto2}">None.</div>`}
+      </div>`;
     const fora = ausentes.length ? `<div style="margin-top:12px;font-size:12px;color:${cor.texto2}"><b>Not in the simulation</b> (no longer open: shipped, washed out or cancelled): ${esc(ausentes.map((c) => c.chave).join(", "))}</div>` : "";
     caixa.setAttribute("data-sem-traducao", "");
     caixa.style.cssText = `position:fixed;left:-10000px;top:0;width:max-content;min-width:1100px;max-width:1900px;padding:24px;background:#f0f4f2;color:${cor.texto};font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.4`;
@@ -1830,12 +1851,8 @@ async function salvarImagemSimulacao(botao, { nome, contratos, ausentes = [], cl
         </div>
       </div>
       <div style="margin-top:12px;font-size:14px"><b>${fmtN(ls.length)} ${ls.length === 1 ? "contract selected" : "contracts selected"}</b> · effect on total: ${efTxt}</div>
-      <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:10px">
-        <table style="border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums">
-          <thead><tr>${th("Contract")}${th("Client contract")}${th("Counterparty")}${th("Final client")}${th("Grade")}${th("Period")}${th("Bags", true)}${th("Effect if removed", true)}
-            ${th("Fixation")}${th("Date fix")}${th("Lots to fix", true)}${th("Price fixed", true)}${th("Diff", true)}${th("Futures month")}${th("Fixation option")}${th("Alert")}</tr></thead>
-          <tbody>${linhas}${totais}</tbody>
-        </table></div>${fora}`;
+      ${quadro("Fixed", COR_FIX["Fixado"], fixados)}
+      ${quadro(temParcial ? "To fix <span style=\"font-weight:500;font-size:13px\">(incl. partially fixed)</span>" : "To fix", COR_FIX["A fixar"], aFixar)}${fora}`;
     document.body.appendChild(caixa);
     await Promise.all([...caixa.querySelectorAll("img")].map((i) => (i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; }))));
     await document.fonts?.ready;
