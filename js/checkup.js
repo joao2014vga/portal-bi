@@ -96,7 +96,7 @@ function completar(tipo, r) {
     r["Dólar"] ??= N(bruto(r, (k) => k === "DOLAR"));
     r["Valor Final"] ??= N(bruto(r, (k) => k === "VALORFINAL", (k) => k === "VLRFINAL", (k) => k === "VALORFINALCTSLB"));
     r["Dif. Bica"] ??= N(bruto(r, (k) => k === "DIFBICA", (k) => k === "DIFERENCIALBICA"));
-    r["Média c/ICMS (R$)"] ??= N(bruto(r, (k) => k === "MEDIACICMSREAIS", (k) => k.startsWith("MEDIACICMS"), (k) => k === "MEDIAFINALREAIS"));
+    r["Média (R$)"] ??= N(bruto(r, (k) => k === "MEDIAREAIS", (k) => k === "MEDIAFINALREAIS"));
     const fob = r._difFob || {};
     for (const [c, col] of Object.entries(COL_FOB)) {
       if (r[col] != null) continue;
@@ -260,9 +260,12 @@ function verificar(tipo, r, porContrato, statusFam) {
     if (dol != null && dol > 0 && (dol < 3.5 || dol > 8)) add("erro", "Values", `Dólar = ${f2(dol, 4)} is out of range — decimal point in the wrong place?`);
   }
   if (tipo === "BRC" && tipoPreco === "Fixado" && bolsa === "NY") {
-    const preco = N(r["Média c/ICMS (R$)"]) || N(r["Média Final (R$)"]), dol = N(r["Dólar"]), dif = N(r.Diferencial);
-    if (preco > 0 && dol >= 3.5 && dol <= 8 && vf >= 100 && vf <= 600 && dif != null) {
-      const calc = preco / dol / FATOR - vf, gap = Math.abs(calc - dif);
+    const base = N(r["Média (R$)"]) || N(r["Média Final (R$)"]), dol = N(r["Dólar"]), dif = N(r.Diferencial);
+    if (base > 0 && dol >= 3.5 && dol <= 8 && vf >= 100 && vf <= 600 && dif != null) {
+      // o R$/saca do Digisul ora já vem com o 1% (c/ICMS do Position), ora sem: vale o mais próximo
+      const [preco, calc] = [base, base * 1.01].map((p) => [p, p / dol / FATOR - vf])
+        .sort((a, b) => Math.abs(a[1] - dif) - Math.abs(b[1] - dif))[0];
+      const gap = Math.abs(calc - dif);
       const txt = `Inverse calculation: R$ ${f2(preco)} ÷ dollar ${f2(dol, 4)} ÷ 1.3228 − hedge ${f2(vf)} = ${f2(calc)}, but the Diferencial entered is ${f2(dif)}`;
       if (gap > 5) add("erro", "Values", txt); else if (gap > 1) add("aviso", "Values", txt);
     }
