@@ -14,7 +14,7 @@
 //  - Divisão: filho (A/B, -1/-2, \A) comparado com o contrato-pai (que o Digisul mantém) ou com os irmãos.
 //  - Valores: cálculo inverso nas compras a preço fixo (R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial),
 //    Londres em US$/t (tem que ser c/lb: ÷ 22,0462), hedge/dólar com vírgula no lugar errado.
-import { esc, $, $$, icon, toast, dataBR, cabecalho as cabecalhoPagina } from "./ui.js";
+import { esc, $, $$, icon, toast, dataBR, dataHoraBR, carregarScript, cabecalho as cabecalhoPagina } from "./ui.js";
 import { fmtData, ligarSegmentos } from "./position.js";
 
 // o check-up é todo em português: números no padrão brasileiro (1.000) e tempo relativo em português
@@ -402,6 +402,7 @@ export async function renderCheckup(link, alvo, ctx) {
         titulo: ctx.titulo || "Check-up MTM",
         sub: `Dados do Digisul <strong>${esc(tempoRelativo(dados.consultadoEm))}</strong> · contratos em aberto${estado.tipo !== "BRC" ? ` e embarcados nos últimos ${dados.diasEmbarcado ?? 120} dias` : ""} · só alerta, a correção é feita no Digisul`,
         acoes: `<button class="btn" id="ckSync" title="Ler o Digisul de novo">${icon("refresh")}<span>Atualizar agora</span></button>
+          <button class="btn" id="ckImg" title="Baixar uma imagem (PNG) com todos os contratos da lista, com os filtros da tela">${icon("image")}<span>Salvar imagem</span></button>
           <button class="btn" id="ckCsv">${icon("download")}<span>Exportar CSV</span></button>`,
         abas,
       })}
@@ -465,6 +466,7 @@ export async function renderCheckup(link, alvo, ctx) {
       catch (err) { toast(err.message, "erro"); b.disabled = false; b.classList.remove("loading"); }
     });
     $("#ckCsv", alvo).addEventListener("click", () => exportarCsv(lista, d));
+    $("#ckImg", alvo).addEventListener("click", (e) => salvarImagem(e.currentTarget, lista, d));
   };
 
   const linhaHtml = (x, d) => {
@@ -505,6 +507,72 @@ export async function renderCheckup(link, alvo, ctx) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = `checkup-mtm-${estado.tipo}-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
+  }
+
+  // imagem (PNG) com TODOS os contratos da lista atual (aba, visão, café, categoria e busca da tela),
+  // montada fora da tela com estilo inline, porque o html2canvas não lê as variáveis de tema do portal
+  async function salvarImagem(botao, lista, d) {
+    if (!lista.length) { toast("Não há contratos na lista para salvar.", "erro"); return; }
+    botao.disabled = true;
+    const caixa = document.createElement("div");
+    try {
+      const capturar = await carregarScript("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js", "html2canvas");
+      const cor = { texto: "#1b2e22", texto2: "#5a7a69", borda: "#dde8e2", brand: "#2d4a3e", erro: "#c62828", fErro: "#fdecea", aviso: "#a86a00", fAviso: "#fff4e0" };
+      const tipo = estado.tipo, brc = tipo === "BRC";
+      const th = (t, num) => `<th style="background:${cor.brand};color:#fff;font-weight:700;text-align:${num ? "right" : "left"};padding:7px 9px;white-space:nowrap">${esc(t)}</th>`;
+      const td = (h, extra = "") => `<td style="padding:6px 9px;vertical-align:top;border-top:1px solid ${cor.borda};${extra}">${h}</td>`;
+      const num = (v) => td(esc(v), "text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums");
+      const peq = (t, c = cor.texto2) => `<div style="font-size:11px;color:${c}">${esc(t)}</div>`;
+      const linhas = lista.map((x) => {
+        const r = x.r, n = x.nivel;
+        const fix = tipo === "BRAS" ? (r["Status Fixação"] || "—") : [r["Status Fixação"], r["Fixação"]].filter(Boolean).join(" · ") || "—";
+        const aps = x.p.map((y) => `<div style="margin:0 0 3px;padding:3px 7px;border-radius:5px;background:${y.s === "erro" ? cor.fErro : cor.fAviso};color:${y.s === "erro" ? cor.erro : cor.aviso}"><b>${esc(y.c)}</b> ${esc(y.m)}</div>`).join("")
+          || `<span style="color:#1e8a4c;font-weight:700">OK</span>`;
+        const faixa = n === 2 ? cor.erro : n === 1 ? "#e0a100" : "transparent";
+        return `<tr>${td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}`, `white-space:nowrap;box-shadow:inset 3px 0 0 ${faixa}`)}
+          ${td(`${esc(r[d.parceiro] ?? "")}${peq(r["Espécie"] ?? "")}`, "min-width:150px;max-width:220px")}${td(esc(r["Padrão"] ?? ""))}${td(esc(r.Peneira ?? ""), "max-width:200px;font-size:12px")}
+          ${brc ? `${td(esc(r["Bica Corrida"] ?? ""))}${num(N(r["% Quebra"]) ? fmtN(N(r["% Quebra"])) + "%" : "—")}` : ""}
+          ${num(fmtN(N(r[d.sacas])))}${num(fmtN(N(r[d.aberto])))}${td(esc(fix), "white-space:nowrap")}${num(f2(r[d.valor]))}${num(f2(r.Diferencial))}
+          ${td(aps, "min-width:420px;max-width:620px;font-size:12px")}</tr>`;
+      }).join("");
+      const filtros = [VISOES[estado.visao].rot, estado.especie === "AR" ? "Arábica" : estado.especie === "CON" ? "Conilon" : "todos os cafés",
+        estado.cat && `categoria ${estado.cat}`, estado.hoje && "só lançados hoje", estado.busca.trim() && `busca "${estado.busca.trim()}"`,
+        estado.soProblema ? "só contratos com apontamento" : "todos os contratos"].filter(Boolean).join(" · ");
+      const erros = lista.filter((x) => x.nivel === 2).length, avisos = lista.filter((x) => x.nivel === 1).length;
+      caixa.setAttribute("data-sem-traducao", "");
+      caixa.style.cssText = `position:fixed;left:-20000px;top:0;width:max-content;min-width:1100px;padding:24px;background:#f0f4f2;color:${cor.texto};font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;line-height:1.4`;
+      caixa.innerHTML = `
+        <div style="display:flex;align-items:center;gap:14px">
+          <img src="assets/logo_brascof.png" alt="" style="height:40px">
+          <div>
+            <div style="font-size:19px;font-weight:700;color:${cor.brand}">Check-up MTM · ${esc(TIPOS[tipo].rot)}</div>
+            <div style="font-size:12px;color:${cor.texto2}">Dados do Digisul de ${esc(dataHoraBR(dados.consultadoEm))} · ${esc(filtros)}</div>
+            <div style="font-size:12px;margin-top:2px"><b>${fmtN(lista.length)}</b> contratos · <b style="color:${cor.erro}">${fmtN(erros)}</b> com erro · <b style="color:${cor.aviso}">${fmtN(avisos)}</b> só com aviso</div>
+          </div>
+        </div>
+        <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:14px">
+          <table style="border-collapse:collapse;width:100%;font-size:12.5px">
+            <thead><tr>${th("Contrato")}${th(d.rotParceiro)}${th("Padrão")}${th("Peneira")}${brc ? th("Bica") + th("% Quebra", 1) : ""}${th("Sacas", 1)}${th(tipo === "BRAS" ? "Saldo" : "A entregar", 1)}${th("Fixação")}${th(tipo === "BRAS" ? "HEDGE" : "Valor fixado", 1)}${th("Diferencial", 1)}${th("Apontamentos")}</tr></thead>
+            <tbody>${linhas}</tbody>
+          </table>
+        </div>`;
+      document.body.appendChild(caixa);
+      await Promise.all([...caixa.querySelectorAll("img")].map((i) => (i.complete ? null : new Promise((ok) => { i.onload = i.onerror = ok; }))));
+      await document.fonts?.ready;
+      // o navegador não gera imagem com mais de ~32 mil pixels de altura: lista muito grande sai em escala menor
+      const escala = Math.min(2, 30000 / caixa.offsetHeight, 30000 / caixa.offsetWidth);
+      if (escala < 0.7) throw new Error(`A lista tem ${fmtN(lista.length)} contratos — grande demais para uma imagem. Filtre (ex.: "Só contratos com apontamento") e tente de novo.`);
+      const canvas = await capturar(caixa, { scale: escala, backgroundColor: "#f0f4f2", logging: false, useCORS: true });
+      const a = document.createElement("a");
+      a.download = `Check-up MTM ${tipo} ${VISOES[estado.visao].rot} ${hojeSP()}.png`;
+      a.href = canvas.toDataURL("image/png");
+      a.click();
+    } catch (e) {
+      toast(e.message, "erro");
+    } finally {
+      caixa.remove();
+      botao.disabled = false;
+    }
   }
 
   desenhar();

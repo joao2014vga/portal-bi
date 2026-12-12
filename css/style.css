@@ -1201,6 +1201,8 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .ck-chip b { font-weight: 600; margin-left: 2px; }
 .ck-chip.on { border-color: var(--brand); color: var(--brand); background: var(--brand-claro); }
 .ck-so { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texto-2); margin-left: auto; white-space: nowrap; }
+/* a lista ocupa quase a tela toda (antes ficava presa em 520px) */
+.ck .pos-tabela { max-height: calc(100vh - 110px); min-height: 520px; }
 .ck-tabela td { vertical-align: top; }
 .ck-tabela td small { display: block; font-size: 11.5px; color: var(--texto-2); }
 .ck-tabela .ck-ord { cursor: pointer; user-select: none; }
