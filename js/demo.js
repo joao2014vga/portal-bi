@@ -261,7 +261,7 @@ export function criarDemo() {
     async comprasCorretores() { throw new Error("Brokers come live from Digisul and are not available in demo mode."); },
   async checkupOks() { return new Map(); },
   async marcarCheckupOk() {},
-  async checkupMtm() { throw new Error("The MTM check-up reads Digisul live and is not available in demo mode."); },
+  async checkupMtm() { throw new Error("O check-up MTM lê o Digisul ao vivo e não está disponível no modo demonstração."); },
     // Dashboard Brokers: corretores e contratos fictícios (no portal real vêm do Digisul)
     async corretoresDigisul() {
       const nomes = [[101, "AGRO CORRETORA"], [102, "COSTA CAFÉ"], [103, "FINE BROKERS"], [104, "VB CORRETAGEM"]];

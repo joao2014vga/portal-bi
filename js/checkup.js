@@ -21,13 +21,13 @@ import { serialIso, hojeSP } from "./position-calc.js";
 export const ehPainelCheckup = (link) => link === "portal:checkup-mtm";
 
 const TIPOS = {
-  BRC: { rot: "Purchases (BRC)", parceiro: "Fornecedor", rotParceiro: "Seller", sacas: "Sacas Total", aberto: "A Entregar BC",
+  BRC: { rot: "Compras (BRC)", parceiro: "Fornecedor", rotParceiro: "Fornecedor", sacas: "Sacas Total", aberto: "A Entregar BC",
     valor: "Valor Fixado", final: "Valor Final", data: "Data Fixação", afixar: "Qtd, a Fixar", lotesAFixar: "Lotes a Fixar",
     mes: "Mês Bolsa", qfix: "Qtd. Fixada", lotesFix: "Lotes Fixado" },
-  BRV: { rot: "Domestic sales (BRV)", parceiro: "Cliente", rotParceiro: "Customer", sacas: "Sacas Total", aberto: "A Entregar(Sc)",
+  BRV: { rot: "Vendas internas (BRV)", parceiro: "Cliente", rotParceiro: "Cliente", sacas: "Sacas Total", aberto: "A Entregar(Sc)",
     valor: "Valor Fixado", final: "Valor Final", data: "Data Fixação", afixar: "Qtd, a Fixar", lotesAFixar: "Lotes a Fixar",
     mes: "Fixar Mês", qfix: "Qtd. Fixada", lotesFix: "Lotes Fixado" },
-  BRAS: { rot: "Exports (BRAS)", parceiro: "Importador", rotParceiro: "Importer", sacas: "Sacas", aberto: "Saldo (sc)",
+  BRAS: { rot: "Exportação (BRAS)", parceiro: "Importador", rotParceiro: "Importador", sacas: "Sacas", aberto: "Saldo (sc)",
     valor: "Vlr. Fixado", final: "Vlr. Final", data: "Fixação", afixar: "Qtd. a Fixar (sc)", lotesAFixar: "Lotes a Fixar",
     mes: "Fixar Mês", qfix: "Qtd. Fixada (sc)", lotesFix: "Lotes Fixado" },
 };
@@ -48,10 +48,10 @@ const HOJE = (Date.parse(`${hojeSP()}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86
 
 // duas visões: erro de lançamento (quem lança confere) x operação do dia a dia (baixa de entrega, vencimento)
 const VISOES = {
-  lanc: { rot: "Data entry", dica: "Typing errors to check right after the contract is entered" },
-  ops: { rot: "Deliveries & due dates", dica: "Day-to-day follow-up: deliveries not recorded, due dates passed (quality / logistics)" },
+  lanc: { rot: "Erros de lançamento", dica: "Erros de digitação para conferir logo depois de lançar o contrato" },
+  ops: { rot: "Entregas e vencimentos", dica: "Acompanhamento do dia a dia: entregas sem baixa e vencimentos passados (qualidade / logística)" },
 };
-const CATS_OPS = new Set(["Delivery", "Due date"]);
+const CATS_OPS = new Set(["Entrega", "Vencimento"]);
 // data do lançamento: inclusão (exportação) ou emissão do contrato
 const dataLanc = (r) => Math.floor(N(r["Data de Inclusão"]) || N(r["Emissão"]) || 0);
 
@@ -135,7 +135,7 @@ function igual(x, y) {
   return String(x ?? "").trim().toUpperCase() === String(y ?? "").trim().toUpperCase();
 }
 const vazioCampo = (c, v) => v == null || v === "" || (ZERO_VAZIO.has(c) && N(v) === 0);
-const mostra = (c, v) => (v == null || v === "" ? "(blank)" : DATAS.has(c) || (c === "Fixação" && N(v) > 20000) ? dt(v) : N(v) != null ? f2(v) : String(v));
+const mostra = (c, v) => (v == null || v === "" ? "(em branco)" : DATAS.has(c) || (c === "Fixação" && N(v) > 20000) ? dt(v) : N(v) != null ? f2(v) : String(v));
 const ehFixado = (tipo, r) => r["Status Fixação"] === "Totalmente Fixado" || (tipo !== "BRAS" && r["Fixação"] === "Fixado")
   || (tipo === "BRAS" && !vazio(r["Vlr. Fixado"]) && !(N(r["Qtd. a Fixar (sc)"]) > 0.5));
 
@@ -150,13 +150,13 @@ function compararComPai(tipo, r, porContrato) {
         if (!paiFix && filhoFix && ["Status Fixação", "Fixação", "Data Fixação", "Valor Fixado", "Vlr. Fixado", "Valor Final", "Vlr. Final", "Dólar"].includes(c)) continue;
         const vp = pv[c], vf = r[c];
         if (vazioCampo(c, vp)) continue;
-        if (vazioCampo(c, vf)) { sumiu.push(`${c} (parent: ${mostra(c, vp)})`); if (grupo === "fix") grave = true; }
+        if (vazioCampo(c, vf)) { sumiu.push(`${c} (pai: ${mostra(c, vp)})`); if (grupo === "fix") grave = true; }
         else if (!igual(vp, vf)) { mudou.push(`${c} (${mostra(c, vp)} → ${mostra(c, vf)})`); if (grupo === "fix" && paiFix) grave = true; }
       }
     }
     if (!sumiu.length && !mudou.length) return { pai };
-    const partes = [sumiu.length ? "missing " + sumiu.join("; ") : "", mudou.length ? "changed " + mudou.join("; ") : ""].filter(Boolean);
-    return { pai, s: grave ? "erro" : "aviso", m: `Split from ${nome(pai)}${paiFix ? ", which was FIXED" : ""}: ${partes.join(" · ")}` };
+    const partes = [sumiu.length ? "faltando " + sumiu.join("; ") : "", mudou.length ? "alterado " + mudou.join("; ") : ""].filter(Boolean);
+    return { pai, s: grave ? "erro" : "aviso", m: `Dividido de ${nome(pai)}${paiFix ? ", que estava FIXADO" : ""}: ${partes.join(" · ")}` };
   }
   // sem o pai: compara a fixação com os irmãos
   const f = familia(r.Contrato);
@@ -169,12 +169,12 @@ function compararComPai(tipo, r, porContrato) {
       const vi = i[c];
       if (vazioCampo(c, vi)) continue;
       if (vazioCampo(c, r[c])) { sumiu.push(`${c} (${nome(i.Contrato)}: ${mostra(c, vi)})`); if (ehFixado(tipo, i)) grave = true; break; }
-      if (!igual(vi, r[c]) && ["Diferencial", "Comissão US$Cts/Lb"].includes(c)) { mudou.push(`${c} (${nome(i.Contrato)} has ${mostra(c, vi)}, this one ${mostra(c, r[c])})`); break; }
+      if (!igual(vi, r[c]) && ["Diferencial", "Comissão US$Cts/Lb"].includes(c)) { mudou.push(`${c} (${nome(i.Contrato)} tem ${mostra(c, vi)}, este tem ${mostra(c, r[c])})`); break; }
     }
   }
   if (!sumiu.length && !mudou.length) return {};
-  const partes = [sumiu.length ? "blank " + sumiu.join("; ") : "", mudou.length ? "different " + mudou.join("; ") : ""].filter(Boolean);
-  return { s: grave ? "erro" : "aviso", m: `Split contract (compared with its siblings): ${partes.join(" · ")}` };
+  const partes = [sumiu.length ? "em branco " + sumiu.join("; ") : "", mudou.length ? "diferente " + mudou.join("; ") : ""].filter(Boolean);
+  return { s: grave ? "erro" : "aviso", m: `Contrato dividido (comparado com os irmãos): ${partes.join(" · ")}` };
 }
 
 function verificar(tipo, r, porContrato, statusFam) {
@@ -190,91 +190,91 @@ function verificar(tipo, r, porContrato, statusFam) {
   // ---- fixação, amarrada à Qtd. Fixada
   if (qf > 0.5) {
     if (vazio(vlr)) {
-      if (tipo !== "BRAS" && tipoPreco === "Fixado" && !status) add("aviso", "Fixation", `Fixed price (${fmtN(qf)} bags) without the exchange Valor Fixado — check if it was needed`);
-      else add("erro", "Fixation", `Qtd. Fixada = ${fmtN(qf)} bags, but ${nVlr} is blank`);
+      if (tipo !== "BRAS" && tipoPreco === "Fixado" && !status) add("aviso", "Fixação", `Preço fixo (${fmtN(qf)} sacas) sem o Valor Fixado de bolsa — conferir se precisava`);
+      else add("erro", "Fixação", `Qtd. Fixada = ${fmtN(qf)} sacas, mas o ${nVlr} está em branco`);
     }
-    if (r._temFinal && vazio(fin)) add("erro", "Fixation", `Qtd. Fixada = ${fmtN(qf)} bags, but ${nFin} is blank`);
-    if ((lf == null || lf < 0.01) && N(r["Qtd. Lotes"]) > 0.01) add("erro", "Fixation", `Qtd. Fixada = ${fmtN(qf)} bags, but Lotes Fixado is zero`);
-    if (/Pendente/.test(status) && qa < 0.5) add("erro", "Fixation", `Qtd. Fixada is the whole contract (${fmtN(qf)} bags), but the status is Pendente de Fixação`);
-    else if (pendente && qa >= 0.5) add("aviso", "Fixation", `Partly fixed (${fmtN(qf)} bags fixed, ${fmtN(qa)} to fix) — check the fixed value and the status`);
+    if (r._temFinal && vazio(fin)) add("erro", "Fixação", `Qtd. Fixada = ${fmtN(qf)} sacas, mas o ${nFin} está em branco`);
+    if ((lf == null || lf < 0.01) && N(r["Qtd. Lotes"]) > 0.01) add("erro", "Fixação", `Qtd. Fixada = ${fmtN(qf)} sacas, mas Lotes Fixado está zerado`);
+    if (/Pendente/.test(status) && qa < 0.5) add("erro", "Fixação", `Qtd. Fixada é o contrato todo (${fmtN(qf)} sacas), mas o status está Pendente de Fixação`);
+    else if (pendente && qa >= 0.5) add("aviso", "Fixação", `Fixado em parte (${fmtN(qf)} sacas fixadas, ${fmtN(qa)} a fixar) — conferir o valor fixado e o status`);
     if (tipo === "BRAS" && !vazio(vlr) && !vazio(fin) && qa < 0.5) {
       // o Digisul calcula o final como HEDGE + Diferencial (a comissão fica fora); aceita também com Dif. + Comis.
       const esperado = N(vlr) + (N(r.Diferencial) ?? 0), comComis = N(vlr) + (N(r["Dif. + Comis."]) ?? 0);
-      if (Math.abs(esperado - N(fin)) > 0.011 && Math.abs(comComis - N(fin)) > 0.011) add("aviso", "Fixation", `${nFin} = ${f2(fin)}, but ${nVlr} + Diferencial gives ${f2(esperado)}`);
+      if (Math.abs(esperado - N(fin)) > 0.011 && Math.abs(comComis - N(fin)) > 0.011) add("aviso", "Fixação", `${nFin} = ${f2(fin)}, mas ${nVlr} + Diferencial dá ${f2(esperado)}`);
     }
   } else {
-    if (!vazio(vlr)) add("erro", "Fixation", `Qtd. Fixada is blank, but ${nVlr} is filled (${f2(vlr)})`);
-    if (tipo === "BRAS" && !vazio(fin)) add("erro", "Fixation", `Qtd. Fixada is blank, but ${nFin} is filled (${f2(fin)})`);
-    if (status === "Totalmente Fixado" || (tipo !== "BRAS" && tipoPreco === "Fixado")) add("erro", "Fixation", `Marked as ${status || "fixed price"}, but Qtd. Fixada is blank`);
-    if (lf > 0.01) add("erro", "Fixation", `Lotes Fixado = ${f2(lf)} without Qtd. Fixada`);
+    if (!vazio(vlr)) add("erro", "Fixação", `Qtd. Fixada em branco, mas o ${nVlr} está preenchido (${f2(vlr)})`);
+    if (tipo === "BRAS" && !vazio(fin)) add("erro", "Fixação", `Qtd. Fixada em branco, mas o ${nFin} está preenchido (${f2(fin)})`);
+    if (status === "Totalmente Fixado" || (tipo !== "BRAS" && tipoPreco === "Fixado")) add("erro", "Fixação", `Marcado como ${status || "preço fixo"}, mas a Qtd. Fixada está em branco`);
+    if (lf > 0.01) add("erro", "Fixação", `Lotes Fixado = ${f2(lf)} sem Qtd. Fixada`);
   }
-  if (sac != null && Math.abs(qf + qa - sac) > 1) add("aviso", "Fixation", `Qtd. Fixada (${fmtN(qf)}) + Qtd. a Fixar (${fmtN(qa)}) does not match the contract bags (${fmtN(sac)})`);
-  if (status === "Totalmente Fixado" && qa > 0.5) add("erro", "Fixation", `Totalmente Fixado, but ${fmtN(qa)} bags are still to fix`);
-  if (fixado && vazio(r[d.data])) add("aviso", "Fixation", "Fixed without a fixation date");
-  if (pendente && !vazio(r[d.data]) && tipo !== "BRAS") add("aviso", "Fixation", `Pending fixation, but it has a fixation date (${dt(r[d.data])})`);
-  if (status === "Totalmente Fixado" && N(r[d.lotesAFixar]) > 0.01) add("erro", "Fixation", `Totalmente Fixado, but ${f2(r[d.lotesAFixar])} lots are still to fix`);
-  if (pendente && vazio(r[d.lotesAFixar]) && vazio(r[d.afixar])) add("erro", "Fixation", "Pending fixation, but lots/bags to fix are zero");
-  if ((pendente || tipoPreco === "A Fixar") && N(r.Diferencial) == null) add("erro", "Fixation", "Contract to fix without a Diferencial");
-  else if ((pendente || tipoPreco === "A Fixar") && N(r.Diferencial) === 0) add("aviso", "Fixation", "Contract to fix with Diferencial zero — check it was not left out");
-  if (pendente && vazio(r[d.mes])) add("aviso", "Fixation", "Pending fixation without the exchange month");
+  if (sac != null && Math.abs(qf + qa - sac) > 1) add("aviso", "Fixação", `Qtd. Fixada (${fmtN(qf)}) + Qtd. a Fixar (${fmtN(qa)}) não bate com as sacas do contrato (${fmtN(sac)})`);
+  if (status === "Totalmente Fixado" && qa > 0.5) add("erro", "Fixação", `Totalmente Fixado, mas ainda tem ${fmtN(qa)} sacas a fixar`);
+  if (fixado && vazio(r[d.data])) add("aviso", "Fixação", "Fixado sem data de fixação");
+  if (pendente && !vazio(r[d.data]) && tipo !== "BRAS") add("aviso", "Fixação", `Pendente de fixação, mas tem data de fixação (${dt(r[d.data])})`);
+  if (status === "Totalmente Fixado" && N(r[d.lotesAFixar]) > 0.01) add("erro", "Fixação", `Totalmente Fixado, mas ainda tem ${f2(r[d.lotesAFixar])} lotes a fixar`);
+  if (pendente && vazio(r[d.lotesAFixar]) && vazio(r[d.afixar])) add("erro", "Fixação", "Pendente de fixação, mas lotes/sacas a fixar estão zerados");
+  if ((pendente || tipoPreco === "A Fixar") && N(r.Diferencial) == null) add("erro", "Fixação", "Contrato a fixar sem Diferencial");
+  else if ((pendente || tipoPreco === "A Fixar") && N(r.Diferencial) === 0) add("aviso", "Fixação", "Contrato a fixar com Diferencial zero — conferir se não ficou faltando");
+  if (pendente && vazio(r[d.mes])) add("aviso", "Fixação", "Pendente de fixação sem o mês de bolsa");
   // irmão fixado e este não
   const fam = statusFam.get(familia(r.Contrato)) ?? [];
   if (pendente && fam.length > 1) {
     const fx = fam.filter((x) => x.Contrato !== r.Contrato && x["Status Fixação"] === "Totalmente Fixado").map((x) => nome(x.Contrato));
-    if (fx.length) add("aviso", "Split", `Split contract: ${fx.join(", ")} is fixed and this one is not — check the fixation was carried over`);
+    if (fx.length) add("aviso", "Divisão", `Contrato dividido: ${fx.join(", ")} está fixado e este não — conferir se a fixação foi levada`);
   }
   const div = compararComPai(tipo, r, porContrato);
-  if (div.s) add(div.s, "Split", div.m);
+  if (div.s) add(div.s, "Divisão", div.m);
 
   // ---- peneira / quebra / bica / diffs FOB (compras)
   if (tipo === "BRC") {
     const pen = peneiras(r.Peneira), bica = String(r["Bica Corrida"] ?? ""), q = N(r["% Quebra"]) ?? 0;
     const semPct = pen.filter((x) => x.pct == null), comPct = pen.filter((x) => x.pct != null && x.pct > 0);
     const soma = comPct.reduce((s, x) => s + x.pct, 0);
-    if (!r.Peneira) add("erro", "Screen", "Peneira is blank");
-    else if (semPct.length) add("aviso", "Screen", `Screen without a percentage: ${semPct.map((x) => x.nome).join(", ")}`);
-    if (comPct.length && Math.abs(soma - 100) > 0.01) add("erro", "Screen", `Screen percentages add up to ${f2(soma)}% (should be 100%)`);
+    if (!r.Peneira) add("erro", "Peneira", "Peneira em branco");
+    else if (semPct.length) add("aviso", "Peneira", `Peneira sem percentual: ${semPct.map((x) => x.nome).join(", ")}`);
+    if (comPct.length && Math.abs(soma - 100) > 0.01) add("erro", "Peneira", `Os percentuais da peneira somam ${f2(soma)}% (deveria ser 100%)`);
     const consumo = comPct.filter((x) => ["LG", "GRINDER"].includes(classeFob(x.nome))).reduce((s, x) => s + x.pct, 0);
     if (bica === "Não") {
-      if (comPct.length > 1) add("erro", "Bica", `Bica Corrida = Não, but it has ${comPct.length} screens (${r.Peneira}) — should be one screen at 100% (or it is a bica)`);
-      else if (comPct.length === 1 && Math.abs(comPct[0].pct - 100) > 0.01) add("erro", "Bica", `Bica Corrida = Não, but the screen is at ${f2(comPct[0].pct)}% (should be 100%)`);
+      if (comPct.length > 1) add("erro", "Bica", `Bica Corrida = Não, mas tem ${comPct.length} peneiras (${r.Peneira}) — deveria ser uma peneira a 100% (ou é bica)`);
+      else if (comPct.length === 1 && Math.abs(comPct[0].pct - 100) > 0.01) add("erro", "Bica", `Bica Corrida = Não, mas a peneira está com ${f2(comPct[0].pct)}% (deveria ser 100%)`);
     } else if (bica === "Sim") {
-      if (comPct.length <= 1) add("erro", "Bica", `Bica Corrida = Sim, but it has only one screen (${r.Peneira})`);
-    } else add("erro", "Bica", "Bica Corrida is blank");
-    if (consumo > 0 && q === 0) add("erro", "Breakage", `Low grade in the screen (${fmtN(consumo)}%), but % Quebra is blank`);
-    else if (consumo > 0 && Math.abs(q - consumo) > 0.01) add("erro", "Breakage", `% Quebra = ${fmtN(q)}%, but the low grade in the screen is ${fmtN(consumo)}%`);
-    else if (consumo === 0 && q > 0 && comPct.length) add("erro", "Breakage", `% Quebra = ${fmtN(q)}%, but the screen has no low grade`);
-    if (bica === "Não" && consumo > 0 && q !== 100 && comPct.length === 1) add("erro", "Breakage", `Not a bica and it is low grade: % Quebra must be 100% (it is ${fmtN(q)}%)`);
+      if (comPct.length <= 1) add("erro", "Bica", `Bica Corrida = Sim, mas tem uma peneira só (${r.Peneira})`);
+    } else add("erro", "Bica", "Bica Corrida em branco");
+    if (consumo > 0 && q === 0) add("erro", "Quebra", `Tem baixo (consumo/grinders) na peneira (${fmtN(consumo)}%), mas a % Quebra está em branco`);
+    else if (consumo > 0 && Math.abs(q - consumo) > 0.01) add("erro", "Quebra", `% Quebra = ${fmtN(q)}%, mas o baixo na peneira é ${fmtN(consumo)}%`);
+    else if (consumo === 0 && q > 0 && comPct.length) add("erro", "Quebra", `% Quebra = ${fmtN(q)}%, mas a peneira não tem baixo`);
+    if (bica === "Não" && consumo > 0 && q !== 100 && comPct.length === 1) add("erro", "Quebra", `Não é bica e é baixo: a % Quebra tem que ser 100% (está ${fmtN(q)}%)`);
     const p1718 = comPct.filter((x) => /^17\/18/.test(x.nome)).reduce((s, x) => s + x.pct, 0), c1718 = N(r["% 17/18"]) ?? 0;
-    if (Math.abs(p1718 - c1718) > 0.01) add("aviso", "Screen", `% 17/18 = ${fmtN(c1718)}%, but the screen has ${fmtN(p1718)}% of 17/18`);
-    if (/CATAD/i.test(r.Peneira ?? "")) add("aviso", "Screen", "Low grade entered as CATADO — the agreed standard is CONSUMO 800 DEFEITOS");
+    if (Math.abs(p1718 - c1718) > 0.01) add("aviso", "Peneira", `% 17/18 = ${fmtN(c1718)}%, mas a peneira tem ${fmtN(p1718)}% de 17/18`);
+    if (/CATAD/i.test(r.Peneira ?? "")) add("aviso", "Peneira", "Baixo lançado como CATADO — o padrão combinado é CONSUMO 800 DEFEITOS");
 
     if (/AR/i.test(r["Espécie"] ?? "") && r._temFob) {
       const dif = N(r.Diferencial), classes = {};
       for (const x of comPct) { const c = classeFob(x.nome); if (c) classes[c] = (classes[c] ?? 0) + x.pct; }
-      for (const c of Object.keys(classes)) if (N(r[COL_FOB[c]]) == null) add("erro", "Diff FOB", `${COL_FOB[c]} is blank (the screen has ${fmtN(classes[c])}% of ${c})`);
-      for (const [c, col] of Object.entries(COL_FOB)) if (!classes[c] && N(r[col]) != null) add("aviso", "Diff FOB", `${col} is filled (${f2(r[col])}), but the screen has no ${c}`);
+      for (const c of Object.keys(classes)) if (N(r[COL_FOB[c]]) == null) add("erro", "Dif. FOB", `${COL_FOB[c]} em branco (a peneira tem ${fmtN(classes[c])}% de ${c})`);
+      for (const [c, col] of Object.entries(COL_FOB)) if (!classes[c] && N(r[col]) != null) add("aviso", "Dif. FOB", `${col} preenchido (${f2(r[col])}), mas a peneira não tem ${c}`);
       const ks = Object.keys(classes);
       if (comPct.length === 1 && ks.length === 1 && dif != null) {
         const v = N(r[COL_FOB[ks[0]]]);
-        if (v != null && Math.abs(v + dif) < 0.005 && Math.abs(dif) > 0.005) add("erro", "Diff FOB", `${COL_FOB[ks[0]]} = ${f2(v)} with the sign flipped (contract diferencial ${f2(dif)})`);
-        else if (v != null && Math.abs(v - dif) > 0.005) add("aviso", "Diff FOB", `${COL_FOB[ks[0]]} = ${f2(v)} differs from the contract diferencial (${f2(dif)}) — typo?`);
+        if (v != null && Math.abs(v + dif) < 0.005 && Math.abs(dif) > 0.005) add("erro", "Dif. FOB", `${COL_FOB[ks[0]]} = ${f2(v)} com o sinal trocado (diferencial do contrato ${f2(dif)})`);
+        else if (v != null && Math.abs(v - dif) > 0.005) add("aviso", "Dif. FOB", `${COL_FOB[ks[0]]} = ${f2(v)} diferente do diferencial do contrato (${f2(dif)}) — erro de digitação?`);
       }
       const db = N(r["Dif. Bica"]);
-      if (db != null && dif != null && Math.abs(db - dif) > 0.005) add("aviso", "Diff FOB", `Dif. Bica = ${f2(db)} differs from the contract diferencial (${f2(dif)})`);
+      if (db != null && dif != null && Math.abs(db - dif) > 0.005) add("aviso", "Dif. FOB", `Dif. Bica = ${f2(db)} diferente do diferencial do contrato (${f2(dif)})`);
     }
   }
 
   // ---- valores: unidade, vírgula, cálculo inverso
   const bolsa = String(r.Bolsa ?? "").trim().toUpperCase(), vf = N(vlr);
   if (vf != null && vf > 0) {
-    if (bolsa === "LONDRES" && vf >= 600 && vf < 10000) add("erro", "Values", `${nVlr} for London = ${f2(vf)} looks like US$/t — in c/lb it would be ${f2(vf / LIBRA_TON)} (÷ 22.0462)`);
-    else if (bolsa === "NY" && vf >= 10000) add("aviso", "Values", `${nVlr} for NY = ${f2(vf)} looks ×100 (would be ${f2(vf / 100)}) — check the Digisul report or a typo`);
-    else if (bolsa === "NY" && (vf < 100 || vf > 600)) add("aviso", "Values", `${nVlr} for NY = ${f2(vf)} is out of range (100–600 c/lb) — decimal point in the wrong place?`);
+    if (bolsa === "LONDRES" && vf >= 600 && vf < 10000) add("erro", "Valores", `${nVlr} de Londres = ${f2(vf)} parece US$/t — em c/lb seria ${f2(vf / LIBRA_TON)} (÷ 22,0462)`);
+    else if (bolsa === "NY" && vf >= 10000) add("aviso", "Valores", `${nVlr} de NY = ${f2(vf)} parece ×100 (seria ${f2(vf / 100)}) — conferir o relatório do Digisul ou erro de digitação`);
+    else if (bolsa === "NY" && (vf < 100 || vf > 600)) add("aviso", "Valores", `${nVlr} de NY = ${f2(vf)} fora da faixa (100–600 c/lb) — vírgula no lugar errado?`);
   }
   if (tipo !== "BRAS") {
     const dol = N(r["Dólar"]);
-    if (dol != null && dol > 0 && (dol < 3.5 || dol > 8)) add("erro", "Values", `Dólar = ${f2(dol, 4)} is out of range — decimal point in the wrong place?`);
+    if (dol != null && dol > 0 && (dol < 3.5 || dol > 8)) add("erro", "Valores", `Dólar = ${f2(dol, 4)} fora da faixa — vírgula no lugar errado?`);
   }
   if (tipo === "BRC" && tipoPreco === "Fixado" && bolsa === "NY") {
     const base = N(r["Média (R$)"]) || N(r["Média Final (R$)"]), dol = N(r["Dólar"]), dif = N(r.Diferencial);
@@ -283,8 +283,8 @@ function verificar(tipo, r, porContrato, statusFam) {
       const [preco, calc] = [base, base * 1.01].map((p) => [p, p / dol / FATOR - vf])
         .sort((a, b) => Math.abs(a[1] - dif) - Math.abs(b[1] - dif))[0];
       const gap = Math.abs(calc - dif);
-      const txt = `Inverse calculation: R$ ${f2(preco)} ÷ dollar ${f2(dol, 4)} ÷ 1.3228 − hedge ${f2(vf)} = ${f2(calc)}, but the Diferencial entered is ${f2(dif)}`;
-      if (gap > 5) add("erro", "Values", txt); else if (gap > 1) add("aviso", "Values", txt);
+      const txt = `Cálculo inverso: R$ ${f2(preco)} ÷ dólar ${f2(dol, 4)} ÷ 1,3228 − hedge ${f2(vf)} = ${f2(calc)}, mas o Diferencial lançado é ${f2(dif)}`;
+      if (gap > 5) add("erro", "Valores", txt); else if (gap > 1) add("aviso", "Valores", txt);
     }
   }
 
@@ -298,19 +298,19 @@ function verificar(tipo, r, porContrato, statusFam) {
     const porLote = x.Filial_do_Lote ? (N(x.Entrega_no_Periodo_sc) ?? 0) : 0;
     const entregue = Math.max(entSc, porLote), dev = N(x.Devoluoes_sc) ?? 0;
     if (tot > 0 && aEnt >= 1 && entregue >= 1 && entregue + aEnt - dev > tot + 1) {
-      add("erro", "Delivery", `Contract of ${fmtN(tot)} bags: ${fmtN(entregue)} already delivered${porLote > entSc ? ` by lot${x.Entrega ? ` (${x.Entrega})` : ""}` : ""}, but Digisul still shows ${fmtN(aEnt)} to deliver — delivery not recorded on the contract?`);
+      add("erro", "Entrega", `Contrato de ${fmtN(tot)} sacas: ${fmtN(entregue)} já entregues${porLote > entSc ? ` por lote${x.Entrega ? ` (${x.Entrega})` : ""}` : ""}, mas o Digisul ainda mostra ${fmtN(aEnt)} a entregar — faltou dar baixa da entrega no contrato?`);
     }
     const venc = N(r.Vencimento), lib = String(x.Data_Liberacao_do_Pagamento ?? "").slice(0, 10);
     if (venc && venc < HOJE && aEnt >= 5) {
-      add(lib ? "erro" : "aviso", "Due date", `Payment due ${dt(venc)} has passed${lib ? ` (payment released ${fmtData(lib)})` : ""}, but ${fmtN(aEnt)} bags are still to deliver`);
+      add(lib ? "erro" : "aviso", "Vencimento", `Pagamento venceu em ${dt(venc)}${lib ? ` (liberado em ${fmtData(lib)})` : ""}, mas ainda tem ${fmtN(aEnt)} sacas a entregar`);
     }
   }
 
   // ---- cadastro
-  if (!(N(r[d.sacas]) > 0)) add("erro", "Register", "Bags zero or negative");
-  if (!r["Padrão"]) add("erro", "Register", "Padrão is blank");
-  if (tipo !== "BRC" && !r.Peneira) add("aviso", "Register", "Peneira is blank");
-  if (!r["Espécie"]) add("aviso", "Register", "Espécie is blank");
+  if (!(N(r[d.sacas]) > 0)) add("erro", "Cadastro", "Sacas zeradas ou negativas");
+  if (!r["Padrão"]) add("erro", "Cadastro", "Padrão em branco");
+  if (tipo !== "BRC" && !r.Peneira) add("aviso", "Cadastro", "Peneira em branco");
+  if (!r["Espécie"]) add("aviso", "Cadastro", "Espécie em branco");
   return { p, pai: div.pai ?? null };
 }
 
@@ -340,7 +340,7 @@ function analisar(dados) {
 
 // ---------------------------------------------------------------- tela
 export async function renderCheckup(link, alvo, ctx) {
-  alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> Reading open contracts from Digisul…</div>`;
+  alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> Lendo os contratos em aberto no Digisul…</div>`;
   let dados, res, oks = null;
   const carregar = async (fresco = false) => {
     [dados, oks] = await Promise.all([ctx.api.checkupMtm(fresco), ctx.api.checkupOks?.().catch(() => null) ?? null]);
@@ -350,8 +350,8 @@ export async function renderCheckup(link, alvo, ctx) {
   const chaveOk = (tipo, contrato, y) => `${tipo}|${contrato}|${y.c}|${y.m}`;
   let botoesOk = [];
   try { await carregar(); } catch (e) {
-    alvo.innerHTML = `<div class="vazio">${icon("alert")}<h3>The MTM check-up is not available</h3><p>${esc(e.message)}</p>
-      <button class="btn" id="ckTentar">${icon("refresh")}<span>Try again</span></button></div>`;
+    alvo.innerHTML = `<div class="vazio">${icon("alert")}<h3>O check-up MTM não está disponível</h3><p>${esc(e.message)}</p>
+      <button class="btn" id="ckTentar">${icon("refresh")}<span>Tentar de novo</span></button></div>`;
     $("#ckTentar", alvo)?.addEventListener("click", () => renderCheckup(link, alvo, ctx));
     return;
   }
@@ -388,40 +388,40 @@ export async function renderCheckup(link, alvo, ctx) {
 
     alvo.innerHTML = `<div class="pos ck">
       ${cabecalhoPagina({
-        titulo: ctx.titulo || "MTM check-up",
-        sub: `Digisul data <strong>${esc(tempoRelativo(dados.consultadoEm))}</strong> · open contracts${estado.tipo !== "BRC" ? ` and shipped in the last ${dados.diasEmbarcado ?? 120} days` : ""} · alerts only, fixes are made in Digisul`,
-        acoes: `<button class="btn" id="ckSync" title="Read Digisul again">${icon("refresh")}<span>Update now</span></button>
-          <button class="btn" id="ckCsv">${icon("download")}<span>Export CSV</span></button>`,
+        titulo: ctx.titulo || "Check-up MTM",
+        sub: `Dados do Digisul <strong>${esc(tempoRelativo(dados.consultadoEm))}</strong> · contratos em aberto${estado.tipo !== "BRC" ? ` e embarcados nos últimos ${dados.diasEmbarcado ?? 120} dias` : ""} · só alerta, a correção é feita no Digisul`,
+        acoes: `<button class="btn" id="ckSync" title="Ler o Digisul de novo">${icon("refresh")}<span>Atualizar agora</span></button>
+          <button class="btn" id="ckCsv">${icon("download")}<span>Exportar CSV</span></button>`,
         abas,
       })}
-      ${dados.erroDifPeneira && estado.tipo === "BRC" ? `<div class="nota nota-info">${icon("info")}<span>The FOB differentials by screen category are not available from Digisul yet, so the Diff FOB rules are skipped.</span></div>` : ""}
+      ${dados.erroDifPeneira && estado.tipo === "BRC" ? `<div class="nota nota-info">${icon("info")}<span>Os diferenciais FOB por categoria de peneira ainda não vêm do Digisul, por isso as regras de Dif. FOB não estão sendo conferidas.</span></div>` : ""}
       ${visoes}
       <div class="pos-kpis">
-        <div class="pos-kpi"><span class="pos-kpi-t">Contracts</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${estado.hoje ? "entered today" : emb ? `${fmtN(emb)} already shipped` : "open"}</span></div>
-        <div class="pos-kpi ck-erro"><span class="pos-kpi-t">With errors</span><span class="pos-kpi-v">${fmtN(erros)}</span><span class="pos-kpi-s">to fix in Digisul</span></div>
-        <div class="pos-kpi ck-aviso"><span class="pos-kpi-t">Warnings only</span><span class="pos-kpi-v">${fmtN(avisos)}</span><span class="pos-kpi-s">to check</span></div>
-        <div class="pos-kpi ck-ok"><span class="pos-kpi-t">No issues</span><span class="pos-kpi-v">${fmtN(todos.length - erros - avisos)}</span><span class="pos-kpi-s">${nAceitos ? `${fmtN(nAceitos)} marked OK` : "contracts"}</span></div>
+        <div class="pos-kpi"><span class="pos-kpi-t">Contratos</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${estado.hoje ? "lançados hoje" : emb ? `${fmtN(emb)} já embarcados` : "em aberto"}</span></div>
+        <div class="pos-kpi ck-erro"><span class="pos-kpi-t">Com erro</span><span class="pos-kpi-v">${fmtN(erros)}</span><span class="pos-kpi-s">corrigir no Digisul</span></div>
+        <div class="pos-kpi ck-aviso"><span class="pos-kpi-t">Só avisos</span><span class="pos-kpi-v">${fmtN(avisos)}</span><span class="pos-kpi-s">conferir</span></div>
+        <div class="pos-kpi ck-ok"><span class="pos-kpi-t">Sem apontamentos</span><span class="pos-kpi-v">${fmtN(todos.length - erros - avisos)}</span><span class="pos-kpi-s">${nAceitos ? `${fmtN(nAceitos)} marcados OK` : "contratos"}</span></div>
       </div>
       <div class="pos-filtros">
-        <label class="busca sm">${icon("search")}<input type="search" id="ckBusca" placeholder="Search contract, ${esc(d.rotParceiro.toLowerCase())}, issue…" value="${esc(estado.busca)}"></label>
-        <div class="ck-esp" id="ckEsp">${[["", "All coffees"], ["AR", "Arabica"], ["CON", "Conilon"]].map(([k, rot]) =>
+        <label class="busca sm">${icon("search")}<input type="search" id="ckBusca" placeholder="Buscar contrato, ${esc(d.rotParceiro.toLowerCase())}, apontamento…" value="${esc(estado.busca)}"></label>
+        <div class="ck-esp" id="ckEsp">${[["", "Todos os cafés"], ["AR", "Arábica"], ["CON", "Conilon"]].map(([k, rot]) =>
           `<button type="button" data-k="${k}" class="${(estado.especie || "") === k ? "on" : ""}">${rot}</button>`).join("")}</div>
         <div class="ck-chips">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, n]) =>
           `<button type="button" class="ck-chip ${estado.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)} <b>${fmtN(n)}</b></button>`).join("")}</div>
-        <label class="ck-so ck-hoje" title="Contracts entered (issued) today — for whoever just entered them to check"><input type="checkbox" id="ckHoje" ${estado.hoje ? "checked" : ""}> Only entered today</label>
-        <label class="ck-so"><input type="checkbox" id="ckSo" ${estado.soProblema ? "checked" : ""}> Only contracts with issues</label>
-        ${oks ? `<label class="ck-so" title="Show the issues marked as OK (acknowledged)"><input type="checkbox" id="ckVerOk" ${estado.verOk ? "checked" : ""}> Show marked OK (${fmtN(nAceitos)})</label>` : ""}
+        <label class="ck-so ck-hoje" title="Contratos lançados (emitidos) hoje — para quem acabou de lançar conferir"><input type="checkbox" id="ckHoje" ${estado.hoje ? "checked" : ""}> Só lançados hoje</label>
+        <label class="ck-so"><input type="checkbox" id="ckSo" ${estado.soProblema ? "checked" : ""}> Só contratos com apontamento</label>
+        ${oks ? `<label class="ck-so" title="Mostrar os apontamentos marcados como OK (ciente)"><input type="checkbox" id="ckVerOk" ${estado.verOk ? "checked" : ""}> Mostrar os marcados OK (${fmtN(nAceitos)})</label>` : ""}
       </div>
       <div class="tabela-wrap pos-tabela"><table class="tabela ck-tabela">
-        <thead><tr>${th("contrato", "Contract")}${th("parceiro", d.rotParceiro)}<th>Standard</th><th>Screen</th>
-          ${estado.tipo === "BRC" ? "<th>Bica</th><th class=\"num\">% Quebra</th>" : ""}${th("sacas", "Bags", "num")}${th("aberto", estado.tipo === "BRAS" ? "Balance" : "To deliver", "num")}
-          <th>Fixation</th><th class="num">${estado.tipo === "BRAS" ? "HEDGE" : "Fixed value"}</th><th class="num">Diferencial</th>${th("nivel", "Issues")}</tr></thead>
-        <tbody>${(botoesOk = [], lista.length) ? lista.map((x) => linhaHtml(x, d)).join("") : `<tr><td colspan="12" class="vazio-td">No contracts here.</td></tr>`}</tbody>
+        <thead><tr>${th("contrato", "Contrato")}${th("parceiro", d.rotParceiro)}<th>Padrão</th><th>Peneira</th>
+          ${estado.tipo === "BRC" ? "<th>Bica</th><th class=\"num\">% Quebra</th>" : ""}${th("sacas", "Sacas", "num")}${th("aberto", estado.tipo === "BRAS" ? "Saldo" : "A entregar", "num")}
+          <th>Fixação</th><th class="num">${estado.tipo === "BRAS" ? "HEDGE" : "Valor fixado"}</th><th class="num">Diferencial</th>${th("nivel", "Apontamentos")}</tr></thead>
+        <tbody>${(botoesOk = [], lista.length) ? lista.map((x) => linhaHtml(x, d)).join("") : `<tr><td colspan="12" class="vazio-td">Nenhum contrato aqui.</td></tr>`}</tbody>
       </table></div>
-      <p class="muted ck-regras">Rules: Breakage (low grade in the screen = % Quebra; not a bica and low grade = 100%) · Bica (Não = one screen at 100%, Sim = more than one) ·
-        Diff FOB (one FOB differential for each screen class) · Fixation (everything tied to Qtd. Fixada) · Split (each part compared with the parent contract, or its siblings) ·
-        Values (inverse calculation R$/bag ÷ dollar ÷ 1.3228 − hedge = diferencial; London in c/lb, not US$/t; decimal point in hedge and dollar).
-        Deliveries &amp; due dates: delivered + to deliver larger than the contract (delivery by lot not recorded on the contract) · due date passed with bags still to deliver.</p>
+      <p class="muted ck-regras">Regras: Quebra (baixo na peneira = % Quebra; não é bica e é baixo = 100%) · Bica (Não = uma peneira a 100%, Sim = mais de uma) ·
+        Dif. FOB (um diferencial FOB para cada classe de peneira) · Fixação (tudo amarrado à Qtd. Fixada) · Divisão (cada parte comparada com o contrato-pai ou com os irmãos) ·
+        Valores (cálculo inverso R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial; Londres em c/lb, não US$/t; vírgula no hedge e no dólar).
+        Entregas e vencimentos: entregue + a entregar maior que o contrato (entrega por lote sem baixa no contrato) · vencimento passado com sacas ainda a entregar.</p>
     </div>`;
 
     ligarSegmentos(alvo, "ckAba", (k) => { estado.tipo = k; estado.cat = null; estado.ord = null; desenhar(); });
@@ -441,7 +441,7 @@ export async function renderCheckup(link, alvo, ctx) {
         await ctx.api.marcarCheckupOk(it, marcar);
         if (marcar) oks.set(it.chave, { marcado_por: estado.eu ?? null, marcado_em: new Date().toISOString() }); else oks.delete(it.chave);
         desenhar();
-        toast(marcar ? `Marked OK: ${nome(it.contrato)} · ${it.categoria}` : "OK removed — the issue is back on the list.");
+        toast(marcar ? `Marcado OK: ${nome(it.contrato)} · ${it.categoria}` : "OK desfeito — o apontamento voltou para a lista.");
       } catch (err) { toast(err.message, "erro"); b.disabled = false; }
     }));
     $$("[data-ord]", alvo).forEach((h) => h.addEventListener("click", () => {
@@ -450,7 +450,7 @@ export async function renderCheckup(link, alvo, ctx) {
     }));
     $("#ckSync", alvo).addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true; b.classList.add("loading");
-      try { await carregar(true); desenhar(); toast("Check-up updated from Digisul."); }
+      try { await carregar(true); desenhar(); toast("Check-up atualizado do Digisul."); }
       catch (err) { toast(err.message, "erro"); b.disabled = false; b.classList.remove("loading"); }
     });
     $("#ckCsv", alvo).addEventListener("click", () => exportarCsv(lista, d));
@@ -460,13 +460,13 @@ export async function renderCheckup(link, alvo, ctx) {
     const r = x.r, tipo = estado.tipo;
     const fix = tipo === "BRAS" ? (r["Status Fixação"] || "—") : [r["Status Fixação"], r["Fixação"]].filter(Boolean).join(" · ") || "—";
     return `<tr class="ck-n${x.nivel}">
-      <td class="ck-ctr"><strong>${esc(nome(r.Contrato))}</strong>${x.pai ? `<small>split from ${esc(nome(x.pai))}</small>` : ""}${x.embarcado ? `<small class="ck-emb">shipped ${esc(dt(x.embarcado))}</small>` : ""}</td>
+      <td class="ck-ctr"><strong>${esc(nome(r.Contrato))}</strong>${x.pai ? `<small>dividido de ${esc(nome(x.pai))}</small>` : ""}${x.embarcado ? `<small class="ck-emb">embarcado ${esc(dt(x.embarcado))}</small>` : ""}</td>
       <td>${esc(r[d.parceiro] ?? "")}<small>${esc(r["Espécie"] ?? "")}</small></td>
       <td>${esc(r["Padrão"] ?? "")}</td><td class="ck-pen">${esc(r.Peneira ?? "")}</td>
       ${tipo === "BRC" ? `<td>${esc(r["Bica Corrida"] ?? "")}</td><td class="num">${N(r["% Quebra"]) ? fmtN(N(r["% Quebra"])) + "%" : "—"}</td>` : ""}
       <td class="num">${fmtN(N(r[d.sacas]))}</td><td class="num">${fmtN(N(r[d.aberto]))}</td>
       <td>${esc(fix)}</td><td class="num">${f2(r[d.valor])}</td><td class="num">${f2(r.Diferencial)}</td>
-      <td class="ck-ap">${x.p.map((y) => apHtml(x, y, false)).join("")}${estado.verOk ? x.ok.map((y) => apHtml(x, y, true)).join("") : ""}${!x.p.length && !(estado.verOk && x.ok.length) ? `<span class="ck-okt">OK${x.ok.length ? ` · ${fmtN(x.ok.length)} marked` : ""}</span>` : ""}</td>
+      <td class="ck-ap">${x.p.map((y) => apHtml(x, y, false)).join("")}${estado.verOk ? x.ok.map((y) => apHtml(x, y, true)).join("") : ""}${!x.p.length && !(estado.verOk && x.ok.length) ? `<span class="ck-okt">OK${x.ok.length ? ` · ${fmtN(x.ok.length)} marcado${x.ok.length > 1 ? "s" : ""}` : ""}</span>` : ""}</td>
     </tr>`;
   };
 
@@ -476,23 +476,23 @@ export async function renderCheckup(link, alvo, ctx) {
     const i = botoesOk.push(it) - 1;
     const info = aceito ? oks.get(it.chave) : null;
     const botao = !oks ? "" : aceito
-      ? `<button type="button" class="ck-okb" data-ok="${i}" data-acao="desfazer" title="Remove the OK — the issue goes back to the list">Undo</button>`
-      : `<button type="button" class="ck-okb" data-ok="${i}" data-acao="ok" title="I'm aware of this — mark as OK and take it off the list">OK</button>`;
-    return `<div class="ck-${aceito ? "aceito" : y.s}"><span><b>${esc(y.c)}</b> ${esc(y.m)}${info ? `<small>Marked OK${info.marcado_por ? ` by ${esc(info.marcado_por)}` : ""} · ${esc(dataBR(info.marcado_em))}</small>` : ""}</span>${botao}</div>`;
+      ? `<button type="button" class="ck-okb" data-ok="${i}" data-acao="desfazer" title="Tirar o OK — o apontamento volta para a lista">Desfazer</button>`
+      : `<button type="button" class="ck-okb" data-ok="${i}" data-acao="ok" title="Estou ciente — marcar como OK e tirar da lista">OK</button>`;
+    return `<div class="ck-${aceito ? "aceito" : y.s}"><span><b>${esc(y.c)}</b> ${esc(y.m)}${info ? `<small>Marcado OK${info.marcado_por ? ` por ${esc(info.marcado_por)}` : ""} · ${esc(dataBR(info.marcado_em))}</small>` : ""}</span>${botao}</div>`;
   };
 
   function exportarCsv(lista, d) {
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const linhas = [["Contract", d.rotParceiro, "Standard", "Screen", "Bags", "Balance", "Fixation", "Fixed value", "Diferencial", "Severity", "Category", "Issue"].map(q).join(";")];
+    const linhas = [["Contrato", d.rotParceiro, "Padrão", "Peneira", "Sacas", "Saldo", "Fixação", "Valor fixado", "Diferencial", "Gravidade", "Categoria", "Apontamento"].map(q).join(";")];
     for (const x of lista) {
       const base = [nome(x.r.Contrato), x.r[d.parceiro], x.r["Padrão"], x.r.Peneira, N(x.r[d.sacas]), N(x.r[d.aberto]), x.r["Status Fixação"] || x.r["Fixação"], N(x.r[d.valor]), N(x.r.Diferencial)]
         .map((v) => (typeof v === "number" ? String(v).replace(".", ",") : v));
       if (!x.p.length) linhas.push([...base, "ok", "", ""].map(q).join(";"));
-      for (const y of x.p) linhas.push([...base, y.s === "erro" ? "error" : "warning", y.c, y.m].map(q).join(";"));
+      for (const y of x.p) linhas.push([...base, y.s === "erro" ? "erro" : "aviso", y.c, y.m].map(q).join(";"));
     }
     const blob = new Blob(["﻿" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `mtm-checkup-${estado.tipo}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.href = URL.createObjectURL(blob); a.download = `checkup-mtm-${estado.tipo}-${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
   }
 

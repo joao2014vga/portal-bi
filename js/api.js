@@ -709,7 +709,7 @@ async function criarApiSupabase() {
       const { error } = ok
         ? await sb.from("bi_checkup_ok").upsert({ chave, tipo, contrato, categoria, mensagem }, { onConflict: "chave", ignoreDuplicates: true })
         : await sb.from("bi_checkup_ok").delete().eq("chave", chave);
-      if (error) throw new Error(/row-level security|permission/i.test(error.message ?? "") ? "You cannot change the MTM check-up. Ask the administrator for access." : traduzErro(error.message));
+      if (error) throw new Error(/row-level security|permission/i.test(error.message ?? "") ? "Você não tem permissão para alterar o check-up MTM. Peça acesso ao administrador." : traduzErro(error.message));
     },
     // Check-up MTM: contratos em aberto de compra, venda interna e exportação, ao vivo do Digisul
     async checkupMtm(fresco = false) {
@@ -719,10 +719,10 @@ async function criarApiSupabase() {
         res = await fetch(`${CONFIG.API_BRASCOF}/api/checkup-mtm${fresco ? "?fresh=1" : ""}`,
           { headers: { Authorization: `Bearer ${session?.access_token ?? ""}` } });
       } catch {
-        throw new Error("Unable to reach the Digisul service. Please try again.");
+        throw new Error("Não foi possível falar com o serviço do Digisul. Tente de novo.");
       }
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j.error || `Digisul contracts could not be loaded (${res.status}).`);
+      if (!res.ok) throw new Error(j.error || `Não foi possível carregar os contratos do Digisul (${res.status}).`);
       return j;
     },
     async ctrControle() {
