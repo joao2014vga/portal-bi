@@ -14,8 +14,19 @@
 //  - Divisão: filho (A/B, -1/-2, \A) comparado com o contrato-pai (que o Digisul mantém) ou com os irmãos.
 //  - Valores: cálculo inverso nas compras a preço fixo (R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial),
 //    Londres em US$/t (tem que ser c/lb: ÷ 22,0462), hedge/dólar com vírgula no lugar errado.
-import { esc, $, $$, icon, toast, tempoRelativo, dataBR, cabecalho as cabecalhoPagina } from "./ui.js";
-import { fmtN, fmtData, ligarSegmentos } from "./position.js";
+import { esc, $, $$, icon, toast, dataBR, cabecalho as cabecalhoPagina } from "./ui.js";
+import { fmtData, ligarSegmentos } from "./position.js";
+
+// o check-up é todo em português: números no padrão brasileiro (1.000) e tempo relativo em português
+const fmtN = (v) => (v == null || !Number.isFinite(Number(v)) ? "—" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: 0 }));
+function tempoRelativo(iso) {
+  if (!iso) return "";
+  const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "agora mesmo";
+  if (m < 60) return `há ${m} min`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `há ${h} h` : `há ${Math.floor(h / 24)} dia${h >= 48 ? "s" : ""}`;
+}
 import { serialIso, hojeSP } from "./position-calc.js";
 
 export const ehPainelCheckup = (link) => link === "portal:checkup-mtm";
