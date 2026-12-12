@@ -182,8 +182,9 @@ function verificar(tipo, r, porContrato, statusFam) {
     if (/Pendente/.test(status) && qa < 0.5) add("erro", "Fixation", `Qtd. Fixada is the whole contract (${fmtN(qf)} bags), but the status is Pendente de Fixação`);
     else if (pendente && qa >= 0.5) add("aviso", "Fixation", `Partly fixed (${fmtN(qf)} bags fixed, ${fmtN(qa)} to fix) — check the fixed value and the status`);
     if (tipo === "BRAS" && !vazio(vlr) && !vazio(fin) && qa < 0.5) {
-      const esperado = N(vlr) + (N(r["Dif. + Comis."]) ?? 0);
-      if (Math.abs(esperado - N(fin)) > 0.011) add("aviso", "Fixation", `${nFin} = ${f2(fin)}, but ${nVlr} + Dif. + Comis. gives ${f2(esperado)}`);
+      // o Digisul calcula o final como HEDGE + Diferencial (a comissão fica fora); aceita também com Dif. + Comis.
+      const esperado = N(vlr) + (N(r.Diferencial) ?? 0), comComis = N(vlr) + (N(r["Dif. + Comis."]) ?? 0);
+      if (Math.abs(esperado - N(fin)) > 0.011 && Math.abs(comComis - N(fin)) > 0.011) add("aviso", "Fixation", `${nFin} = ${f2(fin)}, but ${nVlr} + Diferencial gives ${f2(esperado)}`);
     }
   } else {
     if (!vazio(vlr)) add("erro", "Fixation", `Qtd. Fixada is blank, but ${nVlr} is filled (${f2(vlr)})`);
