@@ -1215,4 +1215,8 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .ck-ap .ck-erro { background: var(--critico-bg); color: var(--critico); }
 .ck-ap .ck-aviso { background: var(--alerta-bg); color: var(--alerta); }
 .ck-okt { color: var(--ok); font-weight: 600; font-size: 12.5px; }
-.ck-regras { font-size: 12px; margin-top: 10px; }
+.ck-regras { font-size: 12px; margin-top: 10px; }.ck-visoes { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--borda); border-radius: 10px; margin: 0 0 12px; background: var(--card, transparent); }
+.ck-visoes button { border: 0; background: transparent; color: var(--texto-2); font: inherit; font-size: 13.5px; font-weight: 600; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
+.ck-visoes button b { margin-left: 4px; font-weight: 700; }
+.ck-visoes button.on { background: var(--brand); color: #fff; }
+.ck-hoje + .ck-so { margin-left: 14px; }

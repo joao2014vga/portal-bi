@@ -16,7 +16,7 @@
 //    Londres em US$/t (tem que ser c/lb: ÷ 22,0462), hedge/dólar com vírgula no lugar errado.
 import { esc, $, $$, icon, toast, tempoRelativo, cabecalho as cabecalhoPagina } from "./ui.js";
 import { fmtN, fmtData, ligarSegmentos } from "./position.js";
-import { serialIso } from "./position-calc.js";
+import { serialIso, hojeSP } from "./position-calc.js";
 
 export const ehPainelCheckup = (link) => link === "portal:checkup-mtm";
 
@@ -43,8 +43,19 @@ const ZERO_VAZIO = new Set(["Valor Fixado", "Vlr. Fixado", "Valor Final", "Vlr. 
 const DATAS = new Set(["Data Fixação", "Mês Bolsa", "Fixar Mês"]);
 const COL_FOB = { GTLB: "Dif. Fob GTLB", MTGB: "Dif. Fob MTGB", MOKA: "Dif. Fob MOKA", GRINDER: "Dif. Fob GRINDER", LG: "Dif. Fob LG" };
 const FATOR = 1.3228, LIBRA_TON = 22.0462;
+// hoje (São Paulo) como data serial do Excel, como as datas do Position
+const HOJE = (Date.parse(`${hojeSP()}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 864e5;
 
-const estado = { tipo: "BRC", busca: "", cat: null, soProblema: true, ord: null, desc: false };
+// duas visões: erro de lançamento (quem lança confere) x operação do dia a dia (baixa de entrega, vencimento)
+const VISOES = {
+  lanc: { rot: "Data entry", dica: "Typing errors to check right after the contract is entered" },
+  ops: { rot: "Deliveries & due dates", dica: "Day-to-day follow-up: deliveries not recorded, due dates passed (quality / logistics)" },
+};
+const CATS_OPS = new Set(["Delivery", "Due date"]);
+// data do lançamento: inclusão (exportação) ou emissão do contrato
+const dataLanc = (r) => Math.floor(N(r["Data de Inclusão"]) || N(r["Emissão"]) || 0);
+
+const estado = { tipo: "BRC", visao: "lanc", hoje: false, busca: "", cat: null, soProblema: true, ord: null, desc: false };
 
 // ---------------------------------------------------------------- utilidades
 const N = (v) => { if (v == null || v === "") return null; const n = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
@@ -96,6 +107,8 @@ function completar(tipo, r) {
     r["Dólar"] ??= N(bruto(r, (k) => k === "DOLAR"));
     r["Valor Final"] ??= N(bruto(r, (k) => k === "VALORFINAL", (k) => k === "VLRFINAL", (k) => k === "VALORFINALCTSLB"));
     r["Dif. Bica"] ??= N(bruto(r, (k) => k === "DIFBICA", (k) => k === "DIFERENCIALBICA"));
+    // o Position zera o A Entregar quando a entrega foi por lote; aqui vale o que o Digisul mostra
+    if (N(r._x?.A_Entregar_BC) != null) r["A Entregar BC"] = N(r._x.A_Entregar_BC);
     r["Média (R$)"] ??= N(bruto(r, (k) => k === "MEDIAREAIS", (k) => k === "MEDIAFINALREAIS"));
     const fob = r._difFob || {};
     for (const [c, col] of Object.entries(COL_FOB)) {
@@ -272,6 +285,24 @@ function verificar(tipo, r, porContrato, statusFam) {
     }
   }
 
+  // ---- entregas e vencimento (operação do dia a dia: baixa de entrega pela qualidade/logística)
+  if (tipo === "BRC") {
+    const x = r._x || {};
+    const tot = N(x.Sacas_Total_BC) ?? N(r["Sacas Total"]);
+    const aEnt = N(x.A_Entregar_BC) ?? N(r["A Entregar BC"]) ?? 0;
+    const entSc = Math.max(N(x.Entregue_sc) ?? 0, N(x.Entregue_BC_sc) ?? 0);
+    // entrega lançada como lote na filial: o Digisul não soma no "Entregue" do contrato
+    const porLote = x.Filial_do_Lote ? (N(x.Entrega_no_Periodo_sc) ?? 0) : 0;
+    const entregue = Math.max(entSc, porLote), dev = N(x.Devoluoes_sc) ?? 0;
+    if (tot > 0 && aEnt >= 1 && entregue >= 1 && entregue + aEnt - dev > tot + 1) {
+      add("erro", "Delivery", `Contract of ${fmtN(tot)} bags: ${fmtN(entregue)} already delivered${porLote > entSc ? ` by lot${x.Entrega ? ` (${x.Entrega})` : ""}` : ""}, but Digisul still shows ${fmtN(aEnt)} to deliver — delivery not recorded on the contract?`);
+    }
+    const venc = N(r.Vencimento), lib = String(x.Data_Liberacao_do_Pagamento ?? "").slice(0, 10);
+    if (venc && venc < HOJE && aEnt >= 5) {
+      add(lib ? "erro" : "aviso", "Due date", `Due date ${dt(venc)} has passed${lib ? ` (payment released ${fmtData(lib)})` : ""}, but ${fmtN(aEnt)} bags are still to deliver`);
+    }
+  }
+
   // ---- cadastro
   if (!(N(r[d.sacas]) > 0)) add("erro", "Register", "Bags zero or negative");
   if (!r["Padrão"]) add("erro", "Register", "Padrão is blank");
@@ -317,7 +348,13 @@ export async function renderCheckup(link, alvo, ctx) {
   }
 
   const desenhar = () => {
-    const d = TIPOS[estado.tipo], todos = res[estado.tipo];
+    const d = TIPOS[estado.tipo];
+    // só os apontamentos da visão escolhida (e, se marcado, só os contratos lançados hoje)
+    const filtrar = (lst, visao = estado.visao) => lst.map((x) => {
+      const p = x.p.filter((y) => (visao === "ops") === CATS_OPS.has(y.c));
+      return { ...x, p, nivel: p.some((y) => y.s === "erro") ? 2 : p.length ? 1 : 0 };
+    }).filter((x) => !estado.hoje || dataLanc(x.r) === HOJE);
+    const todos = filtrar(res[estado.tipo]);
     const erros = todos.filter((x) => x.nivel === 2).length, avisos = todos.filter((x) => x.nivel === 1).length;
     const emb = todos.filter((x) => x.embarcado).length;
     const cats = {};
@@ -330,7 +367,9 @@ export async function renderCheckup(link, alvo, ctx) {
       aberto: (x) => N(x.r[d.aberto]) ?? 0, nivel: (x) => x.nivel * 1000 + x.p.length })[k];
     if (estado.ord) { const f = col(estado.ord); lista = [...lista].sort((a, b) => (f(a) > f(b) ? 1 : f(a) < f(b) ? -1 : 0) * (estado.desc ? -1 : 1)); }
     else lista = [...lista].sort((a, b) => b.nivel - a.nivel || nome(a.r.Contrato).localeCompare(nome(b.r.Contrato)));
-    const contTipo = (k) => res[k].filter((x) => x.p.length).length;
+    const contTipo = (k) => filtrar(res[k]).filter((x) => x.p.length).length;
+    const visoes = `<div class="ck-visoes" id="ckVisao">${Object.entries(VISOES).map(([k, v]) =>
+      `<button type="button" data-k="${k}" class="${k === estado.visao ? "on" : ""}" title="${esc(v.dica)}">${esc(v.rot)} <b>${fmtN(filtrar(res[estado.tipo], k).filter((x) => x.p.length).length)}</b></button>`).join("")}</div>`;
     const abas = `<nav class="cab-abas" role="tablist" id="ckAba">${Object.entries(TIPOS).map(([k, v]) =>
       `<button type="button" role="tab" data-k="${k}" class="${k === estado.tipo ? "on" : ""}" aria-selected="${k === estado.tipo}">${esc(v.rot)} (${fmtN(contTipo(k))})</button>`).join("")}</nav>`;
     const th = (k, rot, cls = "") => `<th class="${cls} ck-ord" data-ord="${k}">${esc(rot)}${estado.ord === k ? (estado.desc ? " ▾" : " ▴") : ""}</th>`;
@@ -344,8 +383,9 @@ export async function renderCheckup(link, alvo, ctx) {
         abas,
       })}
       ${dados.erroDifPeneira && estado.tipo === "BRC" ? `<div class="nota nota-info">${icon("info")}<span>The FOB differentials by screen category are not available from Digisul yet, so the Diff FOB rules are skipped.</span></div>` : ""}
+      ${visoes}
       <div class="pos-kpis">
-        <div class="pos-kpi"><span class="pos-kpi-t">Contracts</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${emb ? `${fmtN(emb)} already shipped` : "open"}</span></div>
+        <div class="pos-kpi"><span class="pos-kpi-t">Contracts</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${estado.hoje ? "entered today" : emb ? `${fmtN(emb)} already shipped` : "open"}</span></div>
         <div class="pos-kpi ck-erro"><span class="pos-kpi-t">With errors</span><span class="pos-kpi-v">${fmtN(erros)}</span><span class="pos-kpi-s">to fix in Digisul</span></div>
         <div class="pos-kpi ck-aviso"><span class="pos-kpi-t">Warnings only</span><span class="pos-kpi-v">${fmtN(avisos)}</span><span class="pos-kpi-s">to check</span></div>
         <div class="pos-kpi ck-ok"><span class="pos-kpi-t">No issues</span><span class="pos-kpi-v">${fmtN(todos.length - erros - avisos)}</span><span class="pos-kpi-s">contracts</span></div>
@@ -354,6 +394,7 @@ export async function renderCheckup(link, alvo, ctx) {
         <label class="busca sm">${icon("search")}<input type="search" id="ckBusca" placeholder="Search contract, ${esc(d.rotParceiro.toLowerCase())}, issue…" value="${esc(estado.busca)}"></label>
         <div class="ck-chips">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, n]) =>
           `<button type="button" class="ck-chip ${estado.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)} <b>${fmtN(n)}</b></button>`).join("")}</div>
+        <label class="ck-so ck-hoje" title="Contracts entered (issued) today — for whoever just entered them to check"><input type="checkbox" id="ckHoje" ${estado.hoje ? "checked" : ""}> Only entered today</label>
         <label class="ck-so"><input type="checkbox" id="ckSo" ${estado.soProblema ? "checked" : ""}> Only contracts with issues</label>
       </div>
       <div class="tabela-wrap pos-tabela"><table class="tabela ck-tabela">
@@ -364,7 +405,8 @@ export async function renderCheckup(link, alvo, ctx) {
       </table></div>
       <p class="muted ck-regras">Rules: Breakage (low grade in the screen = % Quebra; not a bica and low grade = 100%) · Bica (Não = one screen at 100%, Sim = more than one) ·
         Diff FOB (one FOB differential for each screen class) · Fixation (everything tied to Qtd. Fixada) · Split (each part compared with the parent contract, or its siblings) ·
-        Values (inverse calculation R$/bag ÷ dollar ÷ 1.3228 − hedge = diferencial; London in c/lb, not US$/t; decimal point in hedge and dollar).</p>
+        Values (inverse calculation R$/bag ÷ dollar ÷ 1.3228 − hedge = diferencial; London in c/lb, not US$/t; decimal point in hedge and dollar).
+        Deliveries &amp; due dates: delivered + to deliver larger than the contract (delivery by lot not recorded on the contract) · due date passed with bags still to deliver.</p>
     </div>`;
 
     ligarSegmentos(alvo, "ckAba", (k) => { estado.tipo = k; estado.cat = null; estado.ord = null; desenhar(); });
@@ -372,6 +414,8 @@ export async function renderCheckup(link, alvo, ctx) {
     fb.addEventListener("input", () => { estado.busca = fb.value; desenhar(); const n = $("#ckBusca", alvo); n.focus(); n.setSelectionRange(estado.busca.length, estado.busca.length); });
     $$("[data-cat]", alvo).forEach((b) => b.addEventListener("click", () => { estado.cat = estado.cat === b.dataset.cat ? null : b.dataset.cat; desenhar(); }));
     $("#ckSo", alvo).addEventListener("change", (e) => { estado.soProblema = e.target.checked; desenhar(); });
+    $("#ckHoje", alvo).addEventListener("change", (e) => { estado.hoje = e.target.checked; desenhar(); });
+    ligarSegmentos(alvo, "ckVisao", (k) => { estado.visao = k; estado.cat = null; desenhar(); });
     $$("[data-ord]", alvo).forEach((h) => h.addEventListener("click", () => {
       if (estado.ord === h.dataset.ord) estado.desc = !estado.desc; else { estado.ord = h.dataset.ord; estado.desc = h.dataset.ord === "nivel"; }
       desenhar();
