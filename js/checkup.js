@@ -529,7 +529,7 @@ export async function renderCheckup(link, alvo, ctx) {
         const aps = x.p.map((y) => `<div style="margin:0 0 3px;padding:3px 7px;border-radius:5px;background:${y.s === "erro" ? cor.fErro : cor.fAviso};color:${y.s === "erro" ? cor.erro : cor.aviso}"><b>${esc(y.c)}</b> ${esc(y.m)}</div>`).join("")
           || `<span style="color:#1e8a4c;font-weight:700">OK</span>`;
         const faixa = n === 2 ? cor.erro : n === 1 ? "#e0a100" : "transparent";
-        return `<tr>${td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}`, `white-space:nowrap;box-shadow:inset 3px 0 0 ${faixa}`)}
+        return `<tr>${td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}`, `white-space:nowrap;border-left:4px solid ${faixa}`)}
           ${td(`${esc(r[d.parceiro] ?? "")}${peq(r["Espécie"] ?? "")}`, "min-width:150px;max-width:220px")}${td(esc(r["Padrão"] ?? ""))}${td(esc(r.Peneira ?? ""), "max-width:200px;font-size:12px")}
           ${brc ? `${td(esc(r["Bica Corrida"] ?? ""))}${num(N(r["% Quebra"]) ? fmtN(N(r["% Quebra"])) + "%" : "—")}` : ""}
           ${num(fmtN(N(r[d.sacas])))}${num(fmtN(N(r[d.aberto])))}${td(esc(fix), "white-space:nowrap")}${num(f2(r[d.valor]))}${num(f2(r.Diferencial))}
