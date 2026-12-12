@@ -1189,3 +1189,30 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .cor-prog i { display: block; height: 100%; background: var(--ok); border-radius: 4px; }
 .cor-det-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .cor-det-h h2 { font-size: 20px; font-weight: 700; }
+
+/* ---------------------------------------------------------------- MTM check-up (js/checkup.js) */
+.ck .pos-kpi { cursor: default; }
+.ck .pos-kpi:hover { border-color: var(--borda); }
+.ck .ck-erro .pos-kpi-v { color: var(--critico); }
+.ck .ck-aviso .pos-kpi-v { color: var(--alerta); }
+.ck .ck-ok .pos-kpi-v { color: var(--ok); }
+.ck-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ck-chip { border: 1px solid var(--borda); background: transparent; color: var(--texto-2); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.ck-chip b { font-weight: 600; margin-left: 2px; }
+.ck-chip.on { border-color: var(--brand); color: var(--brand); background: var(--brand-claro); }
+.ck-so { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texto-2); margin-left: auto; white-space: nowrap; }
+.ck-tabela td { vertical-align: top; }
+.ck-tabela td small { display: block; font-size: 11.5px; color: var(--texto-2); }
+.ck-tabela .ck-ord { cursor: pointer; user-select: none; }
+.ck-tabela tr.ck-n2 td:first-child { box-shadow: inset 3px 0 0 var(--critico); }
+.ck-tabela tr.ck-n1 td:first-child { box-shadow: inset 3px 0 0 var(--alerta); }
+.ck-ctr { white-space: nowrap; }
+.ck-ctr .ck-emb { color: var(--info, var(--texto-2)); }
+.ck-pen { max-width: 220px; font-size: 12.5px; }
+.ck-ap { min-width: 320px; }
+.ck-ap > div { border-radius: 6px; padding: 5px 8px; margin: 2px 0; font-size: 12.5px; line-height: 1.35; }
+.ck-ap > div b { margin-right: 4px; }
+.ck-ap .ck-erro { background: var(--critico-bg); color: var(--critico); }
+.ck-ap .ck-aviso { background: var(--alerta-bg); color: var(--alerta); }
+.ck-okt { color: var(--ok); font-weight: 600; font-size: 12.5px; }
+.ck-regras { font-size: 12px; margin-top: 10px; }

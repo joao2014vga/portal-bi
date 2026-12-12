@@ -698,6 +698,20 @@ async function criarApiSupabase() {
       if (!res.ok) throw new Error(j.error || `Digisul contracts could not be loaded (${res.status}).`);
       return j;
     },
+    // Check-up MTM: contratos em aberto de compra, venda interna e exportação, ao vivo do Digisul
+    async checkupMtm(fresco = false) {
+      const { data: { session } } = await sb.auth.getSession();
+      let res;
+      try {
+        res = await fetch(`${CONFIG.API_BRASCOF}/api/checkup-mtm${fresco ? "?fresh=1" : ""}`,
+          { headers: { Authorization: `Bearer ${session?.access_token ?? ""}` } });
+      } catch {
+        throw new Error("Unable to reach the Digisul service. Please try again.");
+      }
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || `Digisul contracts could not be loaded (${res.status}).`);
+      return j;
+    },
     async ctrControle() {
       const { data, error } = await sb.from("bi_ctr_futuros").select("*");
       if (error) throw new Error(erroCtr(error.message));
