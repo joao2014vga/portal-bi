@@ -1219,4 +1219,16 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .ck-visoes button { border: 0; background: transparent; color: var(--texto-2); font: inherit; font-size: 13.5px; font-weight: 600; padding: 7px 14px; border-radius: 7px; cursor: pointer; }
 .ck-visoes button b { margin-left: 4px; font-weight: 700; }
 .ck-visoes button.on { background: var(--brand); color: #fff; }
-.ck-hoje + .ck-so { margin-left: 14px; }
+.ck-hoje + .ck-so { margin-left: 14px; }.ck-visoes { padding: 5px; border-width: 1.5px; }
+.ck-visoes button { font-size: 14.5px; padding: 9px 18px; }
+.ck-visoes button:not(.on) b { color: var(--critico); }
+.ck-ap > div { display: flex; align-items: flex-start; gap: 8px; }
+.ck-ap > div > span { flex: 1; }
+.ck-ap > div small { display: block; font-size: 11.5px; opacity: .8; margin-top: 2px; }
+.ck-ap .ck-aceito { background: var(--ok-bg); color: var(--texto-2); }
+.ck-okb { flex: none; border: 1px solid currentColor; background: transparent; color: inherit; font: inherit; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; cursor: pointer; opacity: .85; }
+.ck-okb:hover { opacity: 1; background: color-mix(in srgb, currentColor 12%, transparent); }
+.ck-okb:disabled { opacity: .4; cursor: default; }
+.ck-esp { display: inline-flex; border: 1px solid var(--borda); border-radius: 999px; overflow: hidden; }
+.ck-esp button { border: 0; background: transparent; color: var(--texto-2); font: inherit; font-size: 12.5px; padding: 4px 12px; cursor: pointer; }
+.ck-esp button.on { background: var(--brand); color: #fff; }

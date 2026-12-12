@@ -14,7 +14,7 @@
 //  - Divisão: filho (A/B, -1/-2, \A) comparado com o contrato-pai (que o Digisul mantém) ou com os irmãos.
 //  - Valores: cálculo inverso nas compras a preço fixo (R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial),
 //    Londres em US$/t (tem que ser c/lb: ÷ 22,0462), hedge/dólar com vírgula no lugar errado.
-import { esc, $, $$, icon, toast, tempoRelativo, cabecalho as cabecalhoPagina } from "./ui.js";
+import { esc, $, $$, icon, toast, tempoRelativo, dataBR, cabecalho as cabecalhoPagina } from "./ui.js";
 import { fmtN, fmtData, ligarSegmentos } from "./position.js";
 import { serialIso, hojeSP } from "./position-calc.js";
 
@@ -55,7 +55,10 @@ const CATS_OPS = new Set(["Delivery", "Due date"]);
 // data do lançamento: inclusão (exportação) ou emissão do contrato
 const dataLanc = (r) => Math.floor(N(r["Data de Inclusão"]) || N(r["Emissão"]) || 0);
 
-const estado = { tipo: "BRC", visao: "lanc", hoje: false, busca: "", cat: null, soProblema: true, ord: null, desc: false };
+// Arábica x Conilon (robusta) pelo campo Espécie do Digisul
+const especie = (r) => { const e = chaveCampo(r["Espécie"] ?? ""); return /CONIL|ROBUST/.test(e) ? "CON" : /ARAB/.test(e) ? "AR" : null; };
+
+const estado = { tipo: "BRC", visao: "lanc", hoje: false, especie: null, verOk: false, busca: "", cat: null, soProblema: true, ord: null, desc: false };
 
 // ---------------------------------------------------------------- utilidades
 const N = (v) => { if (v == null || v === "") return null; const n = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return Number.isFinite(n) ? n : null; };
@@ -338,8 +341,14 @@ function analisar(dados) {
 // ---------------------------------------------------------------- tela
 export async function renderCheckup(link, alvo, ctx) {
   alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> Reading open contracts from Digisul…</div>`;
-  let dados, res;
-  const carregar = async (fresco = false) => { dados = await ctx.api.checkupMtm(fresco); res = analisar(dados); };
+  let dados, res, oks = null;
+  const carregar = async (fresco = false) => {
+    [dados, oks] = await Promise.all([ctx.api.checkupMtm(fresco), ctx.api.checkupOks?.().catch(() => null) ?? null]);
+    res = analisar(dados);
+  };
+  // apontamento aceito ("OK, ciente"): a chave leva o texto, então se o valor mudar volta a aparecer
+  const chaveOk = (tipo, contrato, y) => `${tipo}|${contrato}|${y.c}|${y.m}`;
+  let botoesOk = [];
   try { await carregar(); } catch (e) {
     alvo.innerHTML = `<div class="vazio">${icon("alert")}<h3>The MTM check-up is not available</h3><p>${esc(e.message)}</p>
       <button class="btn" id="ckTentar">${icon("refresh")}<span>Try again</span></button></div>`;
@@ -350,24 +359,27 @@ export async function renderCheckup(link, alvo, ctx) {
   const desenhar = () => {
     const d = TIPOS[estado.tipo];
     // só os apontamentos da visão escolhida (e, se marcado, só os contratos lançados hoje)
-    const filtrar = (lst, visao = estado.visao) => lst.map((x) => {
-      const p = x.p.filter((y) => (visao === "ops") === CATS_OPS.has(y.c));
-      return { ...x, p, nivel: p.some((y) => y.s === "erro") ? 2 : p.length ? 1 : 0 };
-    }).filter((x) => !estado.hoje || dataLanc(x.r) === HOJE);
+    const filtrar = (lst, visao = estado.visao, tipo = estado.tipo) => lst.map((x) => {
+      const daVisao = x.p.filter((y) => (visao === "ops") === CATS_OPS.has(y.c));
+      const aceito = (y) => oks?.has(chaveOk(tipo, x.r.Contrato, y));
+      const p = daVisao.filter((y) => !aceito(y)), ok = daVisao.filter(aceito);
+      return { ...x, p, ok, nivel: p.some((y) => y.s === "erro") ? 2 : p.length ? 1 : 0 };
+    }).filter((x) => (!estado.hoje || dataLanc(x.r) === HOJE) && (!estado.especie || especie(x.r) === estado.especie));
     const todos = filtrar(res[estado.tipo]);
+    const nAceitos = todos.reduce((s, x) => s + x.ok.length, 0);
     const erros = todos.filter((x) => x.nivel === 2).length, avisos = todos.filter((x) => x.nivel === 1).length;
     const emb = todos.filter((x) => x.embarcado).length;
     const cats = {};
     for (const x of todos) for (const c of new Set(x.p.map((y) => y.c))) cats[c] = (cats[c] ?? 0) + 1;
     const t = estado.busca.trim().toLowerCase();
-    let lista = todos.filter((x) => (!estado.soProblema || x.p.length)
+    let lista = todos.filter((x) => (!estado.soProblema || x.p.length || (estado.verOk && x.ok.length))
       && (!estado.cat || x.p.some((y) => y.c === estado.cat))
       && (!t || [x.r.Contrato, x.r[d.parceiro], x.r["Padrão"], x.r.Peneira, ...x.p.map((y) => y.m)].some((v) => String(v ?? "").toLowerCase().includes(t))));
     const col = (k) => ({ contrato: (x) => nome(x.r.Contrato), parceiro: (x) => x.r[d.parceiro] ?? "", sacas: (x) => N(x.r[d.sacas]) ?? 0,
       aberto: (x) => N(x.r[d.aberto]) ?? 0, nivel: (x) => x.nivel * 1000 + x.p.length })[k];
     if (estado.ord) { const f = col(estado.ord); lista = [...lista].sort((a, b) => (f(a) > f(b) ? 1 : f(a) < f(b) ? -1 : 0) * (estado.desc ? -1 : 1)); }
     else lista = [...lista].sort((a, b) => b.nivel - a.nivel || nome(a.r.Contrato).localeCompare(nome(b.r.Contrato)));
-    const contTipo = (k) => filtrar(res[k]).filter((x) => x.p.length).length;
+    const contTipo = (k) => filtrar(res[k], estado.visao, k).filter((x) => x.p.length).length;
     const visoes = `<div class="ck-visoes" id="ckVisao">${Object.entries(VISOES).map(([k, v]) =>
       `<button type="button" data-k="${k}" class="${k === estado.visao ? "on" : ""}" title="${esc(v.dica)}">${esc(v.rot)} <b>${fmtN(filtrar(res[estado.tipo], k).filter((x) => x.p.length).length)}</b></button>`).join("")}</div>`;
     const abas = `<nav class="cab-abas" role="tablist" id="ckAba">${Object.entries(TIPOS).map(([k, v]) =>
@@ -388,20 +400,23 @@ export async function renderCheckup(link, alvo, ctx) {
         <div class="pos-kpi"><span class="pos-kpi-t">Contracts</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${estado.hoje ? "entered today" : emb ? `${fmtN(emb)} already shipped` : "open"}</span></div>
         <div class="pos-kpi ck-erro"><span class="pos-kpi-t">With errors</span><span class="pos-kpi-v">${fmtN(erros)}</span><span class="pos-kpi-s">to fix in Digisul</span></div>
         <div class="pos-kpi ck-aviso"><span class="pos-kpi-t">Warnings only</span><span class="pos-kpi-v">${fmtN(avisos)}</span><span class="pos-kpi-s">to check</span></div>
-        <div class="pos-kpi ck-ok"><span class="pos-kpi-t">No issues</span><span class="pos-kpi-v">${fmtN(todos.length - erros - avisos)}</span><span class="pos-kpi-s">contracts</span></div>
+        <div class="pos-kpi ck-ok"><span class="pos-kpi-t">No issues</span><span class="pos-kpi-v">${fmtN(todos.length - erros - avisos)}</span><span class="pos-kpi-s">${nAceitos ? `${fmtN(nAceitos)} marked OK` : "contracts"}</span></div>
       </div>
       <div class="pos-filtros">
         <label class="busca sm">${icon("search")}<input type="search" id="ckBusca" placeholder="Search contract, ${esc(d.rotParceiro.toLowerCase())}, issue…" value="${esc(estado.busca)}"></label>
+        <div class="ck-esp" id="ckEsp">${[["", "All coffees"], ["AR", "Arabica"], ["CON", "Conilon"]].map(([k, rot]) =>
+          `<button type="button" data-k="${k}" class="${(estado.especie || "") === k ? "on" : ""}">${rot}</button>`).join("")}</div>
         <div class="ck-chips">${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([c, n]) =>
           `<button type="button" class="ck-chip ${estado.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)} <b>${fmtN(n)}</b></button>`).join("")}</div>
         <label class="ck-so ck-hoje" title="Contracts entered (issued) today — for whoever just entered them to check"><input type="checkbox" id="ckHoje" ${estado.hoje ? "checked" : ""}> Only entered today</label>
         <label class="ck-so"><input type="checkbox" id="ckSo" ${estado.soProblema ? "checked" : ""}> Only contracts with issues</label>
+        ${oks ? `<label class="ck-so" title="Show the issues marked as OK (acknowledged)"><input type="checkbox" id="ckVerOk" ${estado.verOk ? "checked" : ""}> Show marked OK (${fmtN(nAceitos)})</label>` : ""}
       </div>
       <div class="tabela-wrap pos-tabela"><table class="tabela ck-tabela">
         <thead><tr>${th("contrato", "Contract")}${th("parceiro", d.rotParceiro)}<th>Standard</th><th>Screen</th>
           ${estado.tipo === "BRC" ? "<th>Bica</th><th class=\"num\">% Quebra</th>" : ""}${th("sacas", "Bags", "num")}${th("aberto", estado.tipo === "BRAS" ? "Balance" : "To deliver", "num")}
           <th>Fixation</th><th class="num">${estado.tipo === "BRAS" ? "HEDGE" : "Fixed value"}</th><th class="num">Diferencial</th>${th("nivel", "Issues")}</tr></thead>
-        <tbody>${lista.length ? lista.map((x) => linhaHtml(x, d)).join("") : `<tr><td colspan="12" class="vazio-td">No contracts here.</td></tr>`}</tbody>
+        <tbody>${(botoesOk = [], lista.length) ? lista.map((x) => linhaHtml(x, d)).join("") : `<tr><td colspan="12" class="vazio-td">No contracts here.</td></tr>`}</tbody>
       </table></div>
       <p class="muted ck-regras">Rules: Breakage (low grade in the screen = % Quebra; not a bica and low grade = 100%) · Bica (Não = one screen at 100%, Sim = more than one) ·
         Diff FOB (one FOB differential for each screen class) · Fixation (everything tied to Qtd. Fixada) · Split (each part compared with the parent contract, or its siblings) ·
@@ -416,6 +431,19 @@ export async function renderCheckup(link, alvo, ctx) {
     $("#ckSo", alvo).addEventListener("change", (e) => { estado.soProblema = e.target.checked; desenhar(); });
     $("#ckHoje", alvo).addEventListener("change", (e) => { estado.hoje = e.target.checked; desenhar(); });
     ligarSegmentos(alvo, "ckVisao", (k) => { estado.visao = k; estado.cat = null; desenhar(); });
+    ligarSegmentos(alvo, "ckEsp", (k) => { estado.especie = k || null; desenhar(); });
+    $("#ckVerOk", alvo)?.addEventListener("change", (e) => { estado.verOk = e.target.checked; desenhar(); });
+    // OK / desfazer em cada apontamento
+    $$("[data-ok]", alvo).forEach((b) => b.addEventListener("click", async () => {
+      const it = botoesOk[+b.dataset.ok], marcar = b.dataset.acao === "ok";
+      b.disabled = true;
+      try {
+        await ctx.api.marcarCheckupOk(it, marcar);
+        if (marcar) oks.set(it.chave, { marcado_por: estado.eu ?? null, marcado_em: new Date().toISOString() }); else oks.delete(it.chave);
+        desenhar();
+        toast(marcar ? `Marked OK: ${nome(it.contrato)} · ${it.categoria}` : "OK removed — the issue is back on the list.");
+      } catch (err) { toast(err.message, "erro"); b.disabled = false; }
+    }));
     $$("[data-ord]", alvo).forEach((h) => h.addEventListener("click", () => {
       if (estado.ord === h.dataset.ord) estado.desc = !estado.desc; else { estado.ord = h.dataset.ord; estado.desc = h.dataset.ord === "nivel"; }
       desenhar();
@@ -438,8 +466,19 @@ export async function renderCheckup(link, alvo, ctx) {
       ${tipo === "BRC" ? `<td>${esc(r["Bica Corrida"] ?? "")}</td><td class="num">${N(r["% Quebra"]) ? fmtN(N(r["% Quebra"])) + "%" : "—"}</td>` : ""}
       <td class="num">${fmtN(N(r[d.sacas]))}</td><td class="num">${fmtN(N(r[d.aberto]))}</td>
       <td>${esc(fix)}</td><td class="num">${f2(r[d.valor])}</td><td class="num">${f2(r.Diferencial)}</td>
-      <td class="ck-ap">${x.p.length ? x.p.map((y) => `<div class="ck-${y.s}"><b>${esc(y.c)}</b> ${esc(y.m)}</div>`).join("") : `<span class="ck-okt">OK</span>`}</td>
+      <td class="ck-ap">${x.p.map((y) => apHtml(x, y, false)).join("")}${estado.verOk ? x.ok.map((y) => apHtml(x, y, true)).join("") : ""}${!x.p.length && !(estado.verOk && x.ok.length) ? `<span class="ck-okt">OK${x.ok.length ? ` · ${fmtN(x.ok.length)} marked` : ""}</span>` : ""}</td>
     </tr>`;
+  };
+
+  // um apontamento, com o botão OK (ou, se já aceito, quem marcou e o desfazer)
+  const apHtml = (x, y, aceito) => {
+    const it = { chave: chaveOk(estado.tipo, x.r.Contrato, y), tipo: estado.tipo, contrato: x.r.Contrato, categoria: y.c, mensagem: y.m };
+    const i = botoesOk.push(it) - 1;
+    const info = aceito ? oks.get(it.chave) : null;
+    const botao = !oks ? "" : aceito
+      ? `<button type="button" class="ck-okb" data-ok="${i}" data-acao="desfazer" title="Remove the OK — the issue goes back to the list">Undo</button>`
+      : `<button type="button" class="ck-okb" data-ok="${i}" data-acao="ok" title="I'm aware of this — mark as OK and take it off the list">OK</button>`;
+    return `<div class="ck-${aceito ? "aceito" : y.s}"><span><b>${esc(y.c)}</b> ${esc(y.m)}${info ? `<small>Marked OK${info.marcado_por ? ` by ${esc(info.marcado_por)}` : ""} · ${esc(dataBR(info.marcado_em))}</small>` : ""}</span>${botao}</div>`;
   };
 
   function exportarCsv(lista, d) {

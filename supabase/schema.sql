@@ -2321,3 +2321,36 @@ begin
 end $$;
 drop trigger if exists bi_comercial_hacofco_autor on public.bi_comercial_hacofco;
 create trigger bi_comercial_hacofco_autor before insert on public.bi_comercial_hacofco for each row execute function public.bi_comercial_hacofco_autor();
+
+-- =====================================================================
+-- 42. CHECK-UP MTM: APONTAMENTOS MARCADOS COMO "OK, CIENTE"
+-- Uma linha por apontamento aceito (ex.: diferença do cálculo inverso que a mesa conhece).
+-- A chave leva tipo|contrato|categoria|texto do apontamento: se o valor mudar no Digisul,
+-- o texto muda e o apontamento volta a aparecer. Quem vê o card MTM Check-up marca e desmarca.
+-- =====================================================================
+create table if not exists public.bi_checkup_ok (
+  chave text primary key,
+  tipo text not null,
+  contrato text not null,
+  categoria text,
+  mensagem text,
+  marcado_por text,
+  marcado_em timestamptz not null default now()
+);
+alter table public.bi_checkup_ok enable row level security;
+drop policy if exists bi_checkup_ok_select on public.bi_checkup_ok;
+drop policy if exists bi_checkup_ok_insert on public.bi_checkup_ok;
+drop policy if exists bi_checkup_ok_delete on public.bi_checkup_ok;
+create policy bi_checkup_ok_select on public.bi_checkup_ok for select using (public.bi_ve_painel('portal:checkup-mtm'));
+create policy bi_checkup_ok_insert on public.bi_checkup_ok for insert with check (public.bi_ve_painel('portal:checkup-mtm'));
+create policy bi_checkup_ok_delete on public.bi_checkup_ok for delete using (public.bi_ve_painel('portal:checkup-mtm'));
+grant select, insert, delete on public.bi_checkup_ok to authenticated;
+create or replace function public.bi_checkup_ok_autor() returns trigger
+language plpgsql security definer set search_path to 'public' as $$
+begin
+  new.marcado_por := (select nullif(split_part(nome, ' ', 1), '') from public.bi_perfis where id = auth.uid());
+  new.marcado_em := now();
+  return new;
+end $$;
+drop trigger if exists bi_checkup_ok_autor on public.bi_checkup_ok;
+create trigger bi_checkup_ok_autor before insert on public.bi_checkup_ok for each row execute function public.bi_checkup_ok_autor();

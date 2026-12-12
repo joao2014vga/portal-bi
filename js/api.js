@@ -698,6 +698,19 @@ async function criarApiSupabase() {
       if (!res.ok) throw new Error(j.error || `Digisul contracts could not be loaded (${res.status}).`);
       return j;
     },
+    // Check-up MTM: apontamentos marcados como "OK, ciente" (Map chave → { marcado_por, marcado_em };
+    // null = tabela bi_checkup_ok ainda não criada). A chave leva o texto do apontamento: mudou o valor, volta a aparecer.
+    async checkupOks() {
+      const { data, error } = await sb.from("bi_checkup_ok").select("chave, marcado_por, marcado_em");
+      if (error) return null;
+      return new Map(data.map((r) => [r.chave, r]));
+    },
+    async marcarCheckupOk({ chave, tipo, contrato, categoria, mensagem }, ok) {
+      const { error } = ok
+        ? await sb.from("bi_checkup_ok").upsert({ chave, tipo, contrato, categoria, mensagem }, { onConflict: "chave", ignoreDuplicates: true })
+        : await sb.from("bi_checkup_ok").delete().eq("chave", chave);
+      if (error) throw new Error(/row-level security|permission/i.test(error.message ?? "") ? "You cannot change the MTM check-up. Ask the administrator for access." : traduzErro(error.message));
+    },
     // Check-up MTM: contratos em aberto de compra, venda interna e exportação, ao vivo do Digisul
     async checkupMtm(fresco = false) {
       const { data: { session } } = await sb.auth.getSession();
