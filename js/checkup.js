@@ -299,7 +299,7 @@ function verificar(tipo, r, porContrato, statusFam) {
     }
     const venc = N(r.Vencimento), lib = String(x.Data_Liberacao_do_Pagamento ?? "").slice(0, 10);
     if (venc && venc < HOJE && aEnt >= 5) {
-      add(lib ? "erro" : "aviso", "Due date", `Due date ${dt(venc)} has passed${lib ? ` (payment released ${fmtData(lib)})` : ""}, but ${fmtN(aEnt)} bags are still to deliver`);
+      add(lib ? "erro" : "aviso", "Due date", `Payment due ${dt(venc)} has passed${lib ? ` (payment released ${fmtData(lib)})` : ""}, but ${fmtN(aEnt)} bags are still to deliver`);
     }
   }
 
