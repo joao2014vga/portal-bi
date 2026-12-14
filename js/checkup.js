@@ -518,8 +518,8 @@ export async function renderCheckup(link, alvo, ctx) {
     try {
       const capturar = await carregarScript("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js", "html2canvas");
       const cor = { texto: "#1b2e22", texto2: "#5a7a69", borda: "#dde8e2", brand: "#2d4a3e", erro: "#c62828", fErro: "#fdecea", aviso: "#a86a00", fAviso: "#fff4e0" };
-      const tipo = estado.tipo, brc = tipo === "BRC";
-      const th = (t, num) => `<th style="background:${cor.brand};color:#fff;font-weight:700;text-align:${num ? "right" : "left"};padding:7px 9px;white-space:nowrap">${esc(t)}</th>`;
+      const tipo = estado.tipo, brc = tipo === "BRC", ops = estado.visao === "ops";
+      const th =(t, num) => `<th style="background:${cor.brand};color:#fff;font-weight:700;text-align:${num ? "right" : "left"};padding:7px 9px;white-space:nowrap">${esc(t)}</th>`;
       const td = (h, extra = "") => `<td style="padding:6px 9px;vertical-align:top;border-top:1px solid ${cor.borda};${extra}">${h}</td>`;
       const num = (v) => td(esc(v), "text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums");
       const peq = (t, c = cor.texto2) => `<div style="font-size:11px;color:${c}">${esc(t)}</div>`;
@@ -529,8 +529,23 @@ export async function renderCheckup(link, alvo, ctx) {
         const aps = x.p.map((y) => `<div style="margin:0 0 3px;padding:3px 7px;border-radius:5px;background:${y.s === "erro" ? cor.fErro : cor.fAviso};color:${y.s === "erro" ? cor.erro : cor.aviso}"><b>${esc(y.c)}</b> ${esc(y.m)}</div>`).join("")
           || `<span style="color:#1e8a4c;font-weight:700">OK</span>`;
         const faixa = n === 2 ? cor.erro : n === 1 ? "#e0a100" : "transparent";
-        return `<tr>${td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}`, `white-space:nowrap;border-left:4px solid ${faixa}`)}
-          ${td(`${esc(r[d.parceiro] ?? "")}${peq(r["Espécie"] ?? "")}`, "min-width:150px;max-width:220px")}${td(esc(r["Padrão"] ?? ""))}${td(esc(r.Peneira ?? ""), "max-width:200px;font-size:12px")}
+        const celContrato = td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}`, `white-space:nowrap;border-left:4px solid ${faixa}`);
+        const celParceiro = td(`${esc(r[d.parceiro] ?? "")}${peq(r["Espécie"] ?? "")}`, "min-width:150px;max-width:220px");
+        if (ops) {
+          // entregas e vencimentos: as colunas que importam para a baixa de entrega e o pagamento
+          const e = r._x || {};
+          const tot = N(e.Sacas_Total_BC) ?? N(r["Sacas Total"]) ?? N(r[d.sacas]);
+          const aEnt = N(e.A_Entregar_BC) ?? N(r["A Entregar BC"]) ?? N(r[d.aberto]);
+          const entSc = Math.max(N(e.Entregue_sc) ?? 0, N(e.Entregue_BC_sc) ?? 0);
+          const porLote = e.Filial_do_Lote ? (N(e.Entrega_no_Periodo_sc) ?? 0) : 0;
+          const venc = N(r.Vencimento), lib = String(e.Data_Liberacao_do_Pagamento ?? "").slice(0, 10);
+          return `<tr>${celContrato}${celParceiro}${td(esc(r["Padrão"] ?? ""))}
+            ${num(fmtN(tot))}${num(fmtN(Math.max(entSc, porLote)))}${num(fmtN(aEnt))}
+            ${td(`${venc ? esc(dt(venc)) : "—"}${venc && venc < HOJE ? peq("vencido", cor.erro) : ""}`, "white-space:nowrap")}${td(lib ? esc(fmtData(lib)) : "—", "white-space:nowrap")}
+            ${td(aps, "min-width:420px;max-width:620px;font-size:12px")}</tr>`;
+        }
+        return `<tr>${celContrato}
+          ${celParceiro}${td(esc(r["Padrão"] ?? ""))}${td(esc(r.Peneira ?? ""), "max-width:200px;font-size:12px")}
           ${brc ? `${td(esc(r["Bica Corrida"] ?? ""))}${num(N(r["% Quebra"]) ? fmtN(N(r["% Quebra"])) + "%" : "—")}` : ""}
           ${num(fmtN(N(r[d.sacas])))}${num(fmtN(N(r[d.aberto])))}${td(esc(fix), "white-space:nowrap")}${num(f2(r[d.valor]))}${num(f2(r.Diferencial))}
           ${td(aps, "min-width:420px;max-width:620px;font-size:12px")}</tr>`;
@@ -552,7 +567,7 @@ export async function renderCheckup(link, alvo, ctx) {
         </div>
         <div style="background:#fff;border:1px solid ${cor.borda};border-radius:10px;overflow:hidden;margin-top:14px">
           <table style="border-collapse:collapse;width:100%;font-size:12.5px">
-            <thead><tr>${th("Contrato")}${th(d.rotParceiro)}${th("Padrão")}${th("Peneira")}${brc ? th("Bica") + th("% Quebra", 1) : ""}${th("Sacas", 1)}${th(tipo === "BRAS" ? "Saldo" : "A entregar", 1)}${th("Fixação")}${th(tipo === "BRAS" ? "HEDGE" : "Valor fixado", 1)}${th("Diferencial", 1)}${th("Apontamentos")}</tr></thead>
+            <thead><tr>${ops ? `${th("Contrato")}${th(d.rotParceiro)}${th("Padrão")}${th("Sacas", 1)}${th("Entregue", 1)}${th("A entregar", 1)}${th("Vencimento")}${th("Pgto. liberado")}${th("Apontamentos")}` : `${th("Contrato")}${th(d.rotParceiro)}${th("Padrão")}${th("Peneira")}${brc ? th("Bica") + th("% Quebra", 1) : ""}${th("Sacas", 1)}${th(tipo === "BRAS" ? "Saldo" : "A entregar", 1)}${th("Fixação")}${th(tipo === "BRAS" ? "HEDGE" : "Valor fixado", 1)}${th("Diferencial", 1)}${th("Apontamentos")}`}</tr></thead>
             <tbody>${linhas}</tbody>
           </table>
         </div>`;
