@@ -13,7 +13,9 @@
 //    sem → em branco), status coerente, contrato a fixar com diferencial e mês.
 //  - Divisão: filho (A/B, -1/-2, \A) comparado com o contrato-pai (que o Digisul mantém) ou com os irmãos.
 //  - Valores: cálculo inverso nas compras a preço fixo (R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial),
-//    Londres em US$/t (tem que ser c/lb: ÷ 22,0462), hedge/dólar com vírgula no lugar errado.
+//    Londres em US$/t (tem que ser c/lb: ÷ 22,0462), hedge/dólar com vírgula no lugar errado,
+//    preço fixo (compra/venda interna) com o dólar em branco.
+//  - Cadastro: sacas, padrão, peneira, espécie e (compras) bebida em branco.
 import { esc, $, $$, icon, toast, dataBR, dataHoraBR, carregarScript, cabecalho as cabecalhoPagina } from "./ui.js";
 import { fmtData, ligarSegmentos } from "./position.js";
 
@@ -286,6 +288,7 @@ function verificar(tipo, r, porContrato, statusFam) {
   if (tipo !== "BRAS") {
     const dol = N(r["Dólar"]);
     if (dol != null && dol > 0 && (dol < 3.5 || dol > 8)) add("erro", "Valores", `Dólar = ${f2(dol, 4)} fora da faixa — vírgula no lugar errado?`);
+    if (tipoPreco === "Fixado" && !(dol > 0)) add("erro", "Valores", "Preço fixo com o Dólar em branco — o MTM precisa do dólar para converter o preço");
   }
   if (tipo === "BRC" && tipoPreco === "Fixado" && bolsa === "NY") {
     const base = N(r["Média (R$)"]) || N(r["Média Final (R$)"]), dol = N(r["Dólar"]), dif = N(r.Diferencial);
@@ -322,6 +325,7 @@ function verificar(tipo, r, porContrato, statusFam) {
   if (!r["Padrão"]) add("erro", "Cadastro", "Padrão em branco");
   if (tipo !== "BRC" && !r.Peneira) add("aviso", "Cadastro", "Peneira em branco");
   if (!r["Espécie"]) add("aviso", "Cadastro", "Espécie em branco");
+  if (tipo === "BRC" && !String(r.Bebida ?? "").trim()) add("aviso", "Cadastro", "Bebida em branco");
   return { p, pai: div.pai ?? null };
 }
 
@@ -432,7 +436,7 @@ export async function renderCheckup(link, alvo, ctx) {
       </table></div>
       <p class="muted ck-regras">Regras: Quebra (baixo na peneira = % Quebra; não é bica e é baixo = 100%) · Bica (Não = uma peneira a 100%, Sim = mais de uma) ·
         Dif. FOB (um diferencial FOB para cada classe de peneira) · Fixação (tudo amarrado à Qtd. Fixada) · Divisão (cada parte comparada com o contrato-pai ou com os irmãos) ·
-        Valores (cálculo inverso R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial; Londres em c/lb, não US$/t; vírgula no hedge e no dólar).
+        Valores (cálculo inverso R$/saca ÷ dólar ÷ 1,3228 − hedge = diferencial; Londres em c/lb, não US$/t; vírgula no hedge e no dólar; preço fixo sem dólar) · Cadastro (sacas, padrão, peneira, espécie e bebida em branco).
         Entregas e vencimentos: entregue + a entregar maior que o contrato (entrega por lote sem baixa no contrato) · vencimento passado com sacas ainda a entregar.</p>
     </div>`;
 
