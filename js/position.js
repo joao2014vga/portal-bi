@@ -275,7 +275,9 @@ export async function renderPosition(link, alvo, ctx) {
     positionPeneiras: ctx.api.positionPeneiras ? () => ctx.api.positionPeneiras(fonte, detalhePub ? carga.id : null) : undefined,
   };
   const c = { ...ctx, api, fonte, oficial, datas, soPlanilha, soDigisul, publicada, ultima,
-    historico: !!carga && datas.length > 0 && (congelada ? !detalhePub : carga.data_ref !== datas[0]) };
+    historico: !!carga && datas.length > 0 && (congelada ? !detalhePub : carga.data_ref !== datas[0]),
+    // versão publicada sem a cópia dos contratos (publicada antes da seção 43 do schema): publicar de novo resolve
+    semCopiaPub: congelada && !detalhePub };
   const topo = barraTopo(carga, c);
   if (!carga) {
     alvo.innerHTML = `<div class="pos">${topo}<div class="vazio">${icon("chart")}<h3>${fonte === "api" ? "No Digisul update yet" : "No Position uploaded yet"}</h3>
@@ -1203,8 +1205,15 @@ const TIPOS_TERMM = [["c", "Purchases", "Contract", "Supplier"], ["v", "Export s
   ["e", "Inventory", "Lot", "Warehouse"], ["f", "Futures", "Trade", "Details"]];
 let composicaoTermMCache = null;
 
+// clique num número quando a tela não tem os contratos dele
+function avisoSemContratos(ctx) {
+  toast(tr(!ctx.semCopiaPub ? "The contracts behind each number are only kept for the latest Position."
+    : ctx.ve ? "The contracts of this published Position were not saved. Publish the day again to see them."
+    : "The contracts behind each number are not available for this published Position yet."), "erro");
+}
+
 async function abrirComposicaoTermM(ctx, grupo, col, mes, valor) {
-  if (ctx.historico) { toast(tr("The contracts behind each number are only kept for the latest Position."), "erro"); return; }
+  if (ctx.historico) { avisoSemContratos(ctx); return; }
   try {
     composicaoTermMCache ??= ctx.api.positionDetalhe(["termm_itens"]).then((d) => d.termm_itens ?? null);
     const ti = await composicaoTermMCache;
@@ -2068,7 +2077,7 @@ function faixaSimulacao(fi, sim, clientes, salva) {
 
 async function abrirComposicao(ctx, estado, { rotulo, qualidades, i, mes, valor }) {
   if (!ctx?.api?.positionDetalhe) return;
-  if (ctx.historico) { toast(tr("The contracts behind each number are only kept for the latest Position."), "erro"); return; }
+  if (ctx.historico) { avisoSemContratos(ctx); return; }
   try {
     composicaoCache ??= ctx.api.positionDetalhe(["fisica_itens"]).then((d) => d.fisica_itens ?? null);
     peneirasCache ??= lerPeneiras(ctx).catch(() => ({}));
