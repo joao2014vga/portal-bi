@@ -2540,6 +2540,7 @@ revoke all on function public.bi_position_publicar(date, text, jsonb, jsonb, tex
 grant execute on function public.bi_position_publicar(date, text, jsonb, jsonb, text) to authenticated;
 
 -- publicar o dia: copia os contratos da versão mais recente ou, se ela já foi substituída, dos guardados
+-- (sem os contratos do Digisul ou da fonte oficial não publica: dá erro e a publicação anterior continua)
 create or replace function public.bi_position_publicar_dia(p_data_ref date)
 returns date
 language plpgsql security definer set search_path to 'public'
@@ -2548,12 +2549,15 @@ declare
   v_fonte text;
   v_quem text;
   v_n int := 0;
+  v_linhas int;
+  v_oficial text;
   c record;
 begin
   if not public.bi_publica_position() then
     raise exception 'Access denied';
   end if;
   v_quem := (select nullif(split_part(nome, ' ', 1), '') from public.bi_perfis where id = auth.uid());
+  v_oficial := coalesce((select valor #>> '{}' from public.bi_config where chave = 'position_fonte'), 'planilha');
   foreach v_fonte in array array['planilha', 'api'] loop
     select id, data_ref, nome_arquivo, enviado_por, created_at, resumo into c
       from public.bi_position_cargas
@@ -2570,10 +2574,18 @@ begin
       insert into public.bi_position_detalhe_pub (fonte, tipo, carga_id, linhas)
         select d.fonte, d.tipo, d.carga_id, d.linhas from public.bi_position_detalhe d
          where d.fonte = v_fonte and d.carga_id = c.id and d.tipo not like 'cert\_%';
-      if not found then
+      get diagnostics v_linhas = row_count;
+      if v_linhas = 0 then
         insert into public.bi_position_detalhe_pub (fonte, tipo, carga_id, linhas)
           select d.fonte, d.tipo, d.carga_id, d.linhas from public.bi_position_detalhe_dia d
            where d.fonte = v_fonte and d.carga_id = c.id;
+        get diagnostics v_linhas = row_count;
+      end if;
+      -- nunca publicar sem os contratos o Digisul (Physical, Commercial e Purchasing usam sempre ele) nem a fonte oficial:
+      -- a exceção desfaz tudo e a publicação anterior continua
+      if v_linhas = 0 and (v_fonte = 'api' or v_fonte = v_oficial) then
+        raise exception 'The contracts of the % Position are no longer stored, so it cannot be published. Publish a more recent day.',
+          to_char(c.data_ref, 'DD/MM/YYYY');
       end if;
       v_n := v_n + 1;
     end if;
