@@ -2883,6 +2883,8 @@ lo as (select r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements
 i as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='intsales' and (r->>'a_entregar')::numeric >= 1 and coalesce((r->>'entregue')::numeric,0) < coalesce((r->>'sacas_ctr')::numeric,0) - 1),
 vi as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='vendas_internas'),
 pu as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, okc where okc.v and fonte='api' and tipo='purchases' and (r->>'a_entregar')::numeric >= 5),
+-- compra sem previsão de entrega (as Normais recém-lançadas): vale o vencimento do contrato
+cc as (select distinct on (r->>'contrato') r->>'contrato' c, r->>'vencimento' venc from bi_position_detalhe, jsonb_array_elements(linhas) r, okc where okc.v and fonte='api' and tipo='cert_compras'),
 cr as (select max(created_at) quando, (max(created_at) at time zone 'America/Sao_Paulo')::date hoje from bi_position_cargas where fonte='api'),
 u as (
  select jsonb_strip_nulls(jsonb_build_object('mk','Exportação','c',e.r->>'contrato','emb',e.r->>'embarque','ref',coalesce(co.r->>'referencia', ce.r->>'referencia'),
@@ -2914,14 +2916,14 @@ u as (
   'sit', case when i.r->>'prev_embarque' < (select hoje from cr)::text then 'Atrasado' else 'A entregar' end))
  from i left join vi on vi.c = i.r->>'contrato'
  union all
- select jsonb_strip_nulls(jsonb_build_object('mk','Compra','c',pu.r->>'contrato','emb',pu.r->>'prev_entrega','em',left(pu.r->>'emissao',10),'cli',pu.r->>'fornecedor',
+ select jsonb_strip_nulls(jsonb_build_object('mk','Compra','c',pu.r->>'contrato','emb',coalesce(nullif(pu.r->>'prev_entrega',''), pv.venc),'em',left(pu.r->>'emissao',10),'cli',pu.r->>'fornecedor',
   'pd',pu.r->>'padrao','pn',pu.r->>'peneira','q',pu.r->>'bebida','cert',pu.r->>'certificador','inc',pu.r->>'modalidade',
   'sc',(pu.r->>'a_entregar')::numeric,'tot',(pu.r->>'sacas')::numeric,
   'st',coalesce(pu.r->>'status_fix', case when (pu.r->>'preco')::numeric > 1 then 'Preço fixo' end),'op',pu.r->>'fixador','bo',pu.r->>'bolsa','fm',pu.r->>'mes_bolsa',
   'lt',(pu.r->>'lotes')::numeric,'lf',(pu.r->>'lotes_fixados')::numeric,'la',(pu.r->>'lotes_a_fixar')::numeric,
   'dif',(pu.r->>'diferencial')::numeric,'pf',case when (pu.r->>'preco')::numeric > 1 then (pu.r->>'preco')::numeric end,'un','R$/saca','sf',pu.r->>'safra',
-  'sit', case when pu.r->>'prev_entrega' < (select hoje from cr)::text then 'Atrasado' else 'A receber' end))
- from pu)
+  'sit', case when coalesce(nullif(pu.r->>'prev_entrega',''), pv.venc) < (select hoje from cr)::text then 'Atrasado' else 'A receber' end))
+ from pu left join cc pv on pv.c = pu.r->>'contrato')
 select case when (select v from ok) then jsonb_build_object(
   'carga', (select to_char(quando at time zone 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') from cr),
   'hoje', (select hoje from cr),
