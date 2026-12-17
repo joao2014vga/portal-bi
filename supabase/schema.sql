@@ -2800,3 +2800,61 @@ drop policy if exists bi_shipment_formato_delete on public.bi_shipment_formato;
 create policy bi_shipment_formato_delete on public.bi_shipment_formato for delete to authenticated
   using (public.bi_ve_painel('portal:shipment'));
 revoke all on public.bi_shipment_formato from anon;
+
+-- =====================================================================
+-- 47. SHIPMENT: DATA DE EMBARQUE QUE MUDOU NO DIGISUL FICA PINTADA
+-- Quando o Digisul muda o Embarque ou a Prev. Carga de um contrato (registrado
+-- em bi_shipment_mudancas, seção 44), a célula ganha fundo laranja e um
+-- comentário "Digisul mudou de X para Y", como a Qualidade fazia no Excel.
+-- Fica até alguém usar "Limpar formatação"; se mudar de novo, pinta de novo e
+-- o comentário ganha a linha nova em cima. Quem aparece no comentário: Digisul.
+-- =====================================================================
+
+-- quem salva pelo portal fica carimbado; o que o servidor grava (sem usuário)
+-- mantém o nome que veio (ex.: 'Digisul')
+create or replace function public.bi_shipment_salvo()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  new.updated_by := auth.uid();
+  if auth.uid() is not null or new.atualizado_por is null then
+    new.atualizado_por := (select nullif(nome, '') from public.bi_perfis where id = auth.uid());
+  end if;
+  new.atualizado_em := now();
+  return new;
+end;
+$$;
+
+create or replace function public.bi_shipment_marca_data()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+declare
+  rot  text := case new.campo when 'embarque' then 'Embarque' else 'Prev. carga' end;
+  dt   text := to_char(new.detectado_em at time zone 'America/Sao_Paulo', 'DD/MM/YYYY');
+  txt  text;
+begin
+  txt := format('Digisul mudou %s: %s → %s (em %s)', rot,
+    coalesce(case when new.de ~ '^\d{4}-\d{2}-\d{2}' then to_char(left(new.de, 10)::date, 'DD/MM/YYYY') else new.de end, '(vazio)'),
+    coalesce(case when new.para ~ '^\d{4}-\d{2}-\d{2}' then to_char(left(new.para, 10)::date, 'DD/MM/YYYY') else new.para end, '(vazio)'),
+    dt);
+  insert into public.bi_shipment_formato as f (contrato, coluna, fundo, comentario, atualizado_por)
+  values (new.contrato, new.campo, '#f4b084', txt, 'Digisul')
+  on conflict (contrato, coluna) do update
+    set fundo = excluded.fundo,
+        comentario = left(case when coalesce(f.comentario, '') = '' then excluded.comentario
+                               else excluded.comentario || chr(10) || f.comentario end, 2000),
+        atualizado_por = 'Digisul';
+  return null;
+exception when others then
+  raise warning 'bi_shipment_marca_data: %', sqlerrm;
+  return null;
+end;
+$$;
+drop trigger if exists bi_shipment_marca_data on public.bi_shipment_mudancas;
+create trigger bi_shipment_marca_data after insert on public.bi_shipment_mudancas
+  for each row
+  when (new.campo in ('embarque', 'prev_carga') and new.de is not null)
+  execute function public.bi_shipment_marca_data();
+revoke all on function public.bi_shipment_marca_data() from public, anon, authenticated;
