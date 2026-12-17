@@ -343,6 +343,20 @@ export function criarDemo() {
       salvar();
       return structuredClone(salvas);
     },
+    async shipmentFormatos() { return structuredClone(Object.values(db.shipment_formato ?? {})); },
+    async salvarFormatos(lista) {
+      const agora = new Date().toISOString();
+      const salvos = [];
+      for (const f of lista) {
+        const k = `${f.contrato}|${f.coluna ?? ""}`;
+        db.shipment_formato ??= {};
+        if (!f.fundo && !f.cor && !f.negrito && !f.comentario) { delete db.shipment_formato[k]; continue; }
+        salvos.push(db.shipment_formato[k] = { contrato: f.contrato, coluna: f.coluna ?? "", fundo: f.fundo || null, cor: f.cor || null,
+          negrito: !!f.negrito, comentario: f.comentario || null, atualizado_em: agora, atualizado_por: eu().nome });
+      }
+      salvar();
+      return structuredClone(salvos);
+    },
 
     // buyer bids: a planilha enviada fica só neste navegador
     async compradores() { return structuredClone(db.compradores ?? null); },

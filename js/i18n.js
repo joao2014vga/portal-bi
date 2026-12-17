@@ -13,8 +13,21 @@
 // O que não está no dicionário fica como está (nomes, contratos, dados).
 import { CONFIG } from "./config.js";
 
-export const IDIOMA = CONFIG.IDIOMA === "pt" ? "pt" : "en";
-export const LOCALE = IDIOMA === "pt" ? "pt-BR" : "en-US";
+// IDIOMA e LOCALE são "let": quem importa enxerga a troca na hora (ligação viva do módulo).
+// O idioma do portal vem do CONFIG; uma tela pode pedir o dela com usarIdioma() — a tela
+// Shipment é em português para a Qualidade mesmo com o portal em inglês. O app volta ao
+// idioma do portal a cada troca de página (rota).
+export const IDIOMA_PORTAL = CONFIG.IDIOMA === "pt" ? "pt" : "en";
+export let IDIOMA = IDIOMA_PORTAL;
+export let LOCALE = IDIOMA === "pt" ? "pt-BR" : "en-US";
+let observando = false;
+export function usarIdioma(id = IDIOMA_PORTAL) {
+  IDIOMA = id === "pt" ? "pt" : "en";
+  LOCALE = IDIOMA === "pt" ? "pt-BR" : "en-US";
+  document.documentElement.lang = IDIOMA === "pt" ? "pt-BR" : "en";
+  // só o que entrar daqui para frente (a página nova) é traduzido; o resto da tela fica como está
+  if (IDIOMA === "pt" && !observando) ligarTraducao(document.body, false);
+}
 
 const PT = {
   // ---------------------------------------------------------------- geral / topo
@@ -987,15 +1000,15 @@ const PT = {
   "Differential": "Diferencial", "Sample": "Status amostra", "Sample sent": "Envio amostra", "ICO": "OIC", "Coffee deadline": "Dead café",
   "Destination": "Destino", "Booking": "Booking", "Carrier": "Armador", "Nothing for this selection.": "Nada nesta seleção.",
   "Contracts to ship": "Contratos a embarcar", "Loading within 7 days, no order": "Carregam em até 7 dias sem guia", "Checks to look at": "Conferências a olhar",
-  "Client of the export contract, from Digisul.": "Cliente do contrato de exportação, vindo da Digisul.",
+  "Client of the export contract, from Digisul.": "Cliente do contrato de exportação, vindo do Digisul.",
   "Export contract (BRAS) in Digisul. The number next to it counts the fields that changed in Digisul in the chosen period (New: it entered the list); hover it to see what changed. Changed cells are highlighted.":
-    "Contrato de exportação (BRAS) na Digisul. O número ao lado conta os campos que mudaram na Digisul no período escolhido (Novo: entrou na lista); passe o mouse para ver o que mudou. As células alteradas ficam destacadas.",
+    "Contrato de exportação (BRAS) no Digisul. O número ao lado conta os campos que mudaram no Digisul no período escolhido (Novo: entrou na lista); passe o mouse para ver o que mudou. As células alteradas ficam destacadas.",
   "Last 24 hours": "Últimas 24 horas", "Since my last visit": "Desde a minha última visita", "Changes": "Alterações",
-  "Changed in Digisul": "Alterados na Digisul", "Changes in Digisul": "Alterações na Digisul",
-  "Digisul changes recorded since {d}": "alterações da Digisul registradas desde {d}",
+  "Changed in Digisul": "Alterados no Digisul", "Changes in Digisul": "Alterações no Digisul",
+  "Digisul changes recorded since {d}": "alterações do Digisul registradas desde {d}",
   "Cells that changed in Digisul in this period are highlighted; hover one to see the previous value":
-    "As células que mudaram na Digisul neste período ficam destacadas; passe o mouse para ver o valor anterior",
-  "Left the Digisul list in this period (renamed, split or cancelled):": "Saíram da lista da Digisul neste período (renomeados, divididos ou cancelados):",
+    "As células que mudaram no Digisul neste período ficam destacadas; passe o mouse para ver o valor anterior",
+  "Left the Digisul list in this period (renamed, split or cancelled):": "Saíram da lista do Digisul neste período (renomeados, divididos ou cancelados):",
   "Before: {v} (changed {d})": "Antes: {v} (mudou em {d})", "(empty)": "(vazio)", "New contract in the list to ship": "Contrato novo na lista a embarcar",
   "Departure": "Saída", "Arrival": "Chegada", "Lots shipped": "Lotes de saída", "Lot quality": "Padrão do lote", "Lot origin": "Origem do lote",
   "The client's own reference for the contract.": "Referência do próprio cliente para o contrato.",
@@ -1005,21 +1018,21 @@ const PT = {
   "Editable. Service order (R-xxx) that prepares the coffee, or the purchase contract (BRC) when it comes straight from a purchase. SEM GUIA, OK and COMPRA BANCO are also accepted.": "Editável. Guia de serviço (R-xxx) que prepara o café, ou o contrato de compra (BRC) quando ele vem direto de uma compra. Também aceita SEM GUIA, OK e COMPRA BANCO.",
   "Editable. Free notes for the team, such as the supplier when the order is a BRC.": "Editável. Observação livre para a equipe, como o fornecedor quando a guia é um BRC.",
   "Editable. Warehouse where the coffee is. When Digisul knows it (order warehouse or stuffing place), the Use button fills it in.": "Editável. Armazém onde o café está. Quando a Digisul sabe (armazém da guia ou local de estufagem), o botão Usar preenche.",
-  "Expected loading date in Digisul. Rows whose date has passed are highlighted.": "Previsão de carga na Digisul. Linhas com a data já passada ficam destacadas.",
+  "Expected loading date in Digisul. Rows whose date has passed are highlighted.": "Previsão de carga no Digisul. Linhas com a data já passada ficam destacadas.",
   "Shipment month of the contract.": "Mês de embarque do contrato.", "Crop year of the coffee.": "Safra do café.",
-  "Stuffing place registered in Digisul.": "Local de estufagem cadastrado na Digisul.", "Certification of the contract.": "Certificação do contrato.",
-  "Price differential of the contract.": "Diferencial de preço do contrato.", "Sample status in Digisul.": "Status da amostra na Digisul.",
+  "Stuffing place registered in Digisul.": "Local de estufagem cadastrado no Digisul.", "Certification of the contract.": "Certificação do contrato.",
+  "Price differential of the contract.": "Diferencial de preço do contrato.", "Sample status in Digisul.": "Status da amostra no Digisul.",
   "Date the sample was sent.": "Data de envio da amostra.", "Quality description of the contract.": "Descrição da qualidade do contrato.",
-  "ICO mark of the contract.": "Marca OIC do contrato.", "Coffee deadline registered in Digisul.": "Dead café cadastrado na Digisul.",
+  "ICO mark of the contract.": "Marca OIC do contrato.", "Coffee deadline registered in Digisul.": "Dead café cadastrado no Digisul.",
   "Destination port.": "Porto de destino.", "Booking number.": "Número do booking.", "Shipping line.": "Armador.", "Vessel.": "Navio.",
   "Vessel. Click it to see why the contract is late or on schedule and where the shipment stands: booking, stuffing, containers, export invoice, DU-E and BL.": "Navio. Clique para ver por que o contrato está atrasado ou em dia e em que ponto está o embarque: booking, estufagem, contêineres, nota fiscal de exportação, DU-E e BL.",
   "Date the contract was issued.": "Data de emissão do contrato.", "Number of containers.": "Quantidade de contêineres.",
   "Compares the service order typed with Digisul.": "Confere a guia digitada com a Digisul.",
-  "The order or BRC purchase exists in Digisul and nothing differs.": "A guia ou a compra BRC existe na Digisul e nada difere.",
-  "Not found": "Não encontrada", "The order typed does not exist in Digisul. Usually a typo.": "A guia digitada não existe na Digisul. Normalmente é erro de digitação.",
+  "The order or BRC purchase exists in Digisul and nothing differs.": "A guia ou a compra BRC existe no Digisul e nada difere.",
+  "Not found": "Não encontrada", "The order typed does not exist in Digisul. Usually a typo.": "A guia digitada não existe no Digisul. Normalmente é erro de digitação.",
   "Different quality": "Padrão diferente", "The quality of the order, of the lot it produced or of the BRC purchase differs from the contract.": "O padrão da guia, do lote que ela gerou ou da compra BRC é diferente do padrão do contrato.",
   "Short of bags": "Sacas insuficientes", "The order is closed and produced fewer bags than the contracts using it need.": "A guia já fechou e rendeu menos sacas do que os contratos que a usam precisam.",
-  "Different warehouse": "Local diferente", "The warehouse typed matches neither the order's warehouse nor the stuffing place in Digisul.": "O LOCAL digitado não bate nem com o armazém da guia nem com o local de estufagem da Digisul.",
+  "Different warehouse": "Local diferente", "The warehouse typed matches neither the order's warehouse nor the stuffing place in Digisul.": "O LOCAL digitado não bate nem com o armazém da guia nem com o local de estufagem do Digisul.",
   "No order near loading": "Sem guia perto da carga", "Loading is within 7 days and there is still no order. Red when the date has already passed.": "A carga é em até 7 dias e ainda não há guia. Fica vermelho quando a data já passou.",
   "Info only": "Só informação", "For example, a BRC contract not found among purchases. Not counted as a problem.": "Por exemplo, um contrato BRC que não foi encontrado nas compras. Não conta como problema.",
   "Hover a tag in the table to read the full message.": "Passe o mouse na etiqueta da tabela para ler o aviso completo.",
@@ -1245,12 +1258,14 @@ function traduzirArvore(raiz) {
 }
 
 // Liga a tradução automática da página (não faz nada em inglês)
-export function ligarTraducao(raiz = document.body) {
-  if (IDIOMA !== "pt") return;
+export function ligarTraducao(raiz = document.body, jaPresente = true) {
+  if (IDIOMA !== "pt" || observando) return;
+  observando = true;
   document.documentElement.lang = "pt-BR";
-  document.title = t(document.title);
-  traduzirArvore(raiz);
+  if (IDIOMA_PORTAL === "pt") document.title = t(document.title);
+  if (jaPresente) traduzirArvore(raiz);
   new MutationObserver((mudancas) => {
+    if (IDIOMA !== "pt") return; // de volta ao inglês (saiu da tela em português): não traduz nada
     for (const m of mudancas) {
       if (m.type === "characterData") traduzirNoTexto(m.target);
       else m.addedNodes.forEach(traduzirArvore);

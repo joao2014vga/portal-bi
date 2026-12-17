@@ -241,6 +241,8 @@ function htmlDica(k) {
 
 const CAMPO = { guia: "guia", obs: "obs", local_ed: "local" };
 const NUM = new Set(["n", "n2"]);
+const TIPO_COL = Object.fromEntries(COLS.map(([k, , tipo]) => [k, tipo]));
+const ROT_COL = Object.fromEntries(COLS.map(([k, rot]) => [k, rot]));
 const ehData = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""));
 
 // campos do Digisul que mudam mas não são coluna da tabela: [rótulo, tipo]
@@ -335,6 +337,34 @@ function posicionarPop(p, alvoEl) {
   p.style.top = `${y}px`;
 }
 
+// ---------------------------------------------------------------------
+// Estilo Excel: formatação (cor de fundo, cor da letra, negrito), comentário
+// por célula e AutoFiltro por coluna. Formato guardado por contrato e coluna
+// (coluna "" = a linha inteira) na bi_shipment_formato (seção 46), para todos.
+// Esta parte da tela é escrita em português (a tela Shipment é só em português).
+// ---------------------------------------------------------------------
+const CH = (contrato, coluna = "") => `${contrato}\u0001${coluna}`;
+// cores do Excel (preenchimento claro e forte) e da letra
+const PALETA_FUNDO = [
+  ["#ffff00", "Amarelo"], ["#fff2cc", "Amarelo claro"], ["#c6efce", "Verde claro"], ["#92d050", "Verde"],
+  ["#ddebf7", "Azul claro"], ["#9bc2e6", "Azul"], ["#fce4d6", "Laranja claro"], ["#f4b084", "Laranja"],
+  ["#ffc7ce", "Vermelho claro"], ["#ff7c80", "Vermelho"], ["#e4dfec", "Roxo claro"], ["#d9d9d9", "Cinza"],
+];
+const PALETA_LETRA = [
+  ["#c00000", "Vermelho"], ["#0070c0", "Azul"], ["#00b050", "Verde"], ["#ed7d31", "Laranja"], ["#7030a0", "Roxo"], ["#000000", "Preto"],
+];
+const NOME_COR = new Map([...PALETA_FUNDO, ...PALETA_LETRA]);
+// estilo da célula: só background-color (o realce da seleção vem por background-image);
+// com fundo e sem cor de letra, letra escura (o tema escuro usa letra clara)
+function estiloFmt(f) {
+  const s = [];
+  if (f.fundo) s.push(`background-color:${f.fundo}`);
+  if (f.cor) s.push(`color:${f.cor}`); else if (f.fundo) s.push("color:#1b2e22");
+  if (f.negrito) s.push("font-weight:700");
+  return s.join(";");
+}
+const fmtVazio = (f) => !f || (!f.fundo && !f.cor && !f.negrito && !f.comentario);
+
 // =====================================================================
 // TELA
 // =====================================================================
@@ -345,6 +375,11 @@ export async function renderShipment(link, alvo, ctx) {
   let mud = null;           // { lista, inicio } do histórico; null = não instalado ou sem acesso
   let logi = null;          // { carga, contratos } da logística (balão do navio); null = sem acesso
   let resumo = new Map();   // resumirMudancas() do período escolhido
+  // estilo Excel (seção 46): formatos "contrato\u0001coluna" → { fundo, cor, negrito, comentario }; null = não instalado
+  let fmts = null;
+  const sel = { cel: new Set(), linhas: new Set(), ancora: null, ativa: null }; // seleção da tabela
+  const colFiltro = new Map(); // coluna → { valores: Set | null, cor?: string | null } (AutoFiltro)
+  let ordem = null;            // { k, dir: 1 | -1 }: classificação escolhida no filtro da coluna
   let salvos = {};
   try { salvos = JSON.parse(storage.get(CHAVE_FILTROS) ?? "{}") ?? {}; } catch { /* filtro salvo inválido */ }
   const filtros = { filial: null, ate: "next", situacao: "", cliente: "", busca: "", mudou: "7", ...salvos };
@@ -373,10 +408,13 @@ export async function renderShipment(link, alvo, ctx) {
         api.qualidade("shipment", fresco),
         api.shipmentEdicoes().catch((e) => { erroEdicao = e.message; return []; }),
       ]);
-      [mud, logi] = await Promise.all([
+      let fl;
+      [mud, logi, fl] = await Promise.all([
         api.shipmentMudancas(janelaMud()).catch(() => null),
         api.shipmentLogistica().catch(() => null),
+        api.shipmentFormatos().catch(() => null),
       ]);
+      fmts = fl ? new Map(fl.map((f) => [CH(f.contrato, f.coluna), f])) : null;
       dados = d;
       ix = indexar(d);
       edicoes = new Map(ed.map((e) => [e.contrato, e]));
@@ -399,11 +437,12 @@ export async function renderShipment(link, alvo, ctx) {
     const tot = a * 12 + m - 1 + (filtros.ate === "3" ? 3 : 1);
     return `${Math.floor(tot / 12)}-${String((tot % 12) + 1).padStart(2, "0")}`;
   };
-  function linhasFiltradas() {
+  // excetoK: a lista do filtro da coluna K mostra os valores sem o próprio filtro dela (como no Excel)
+  function linhasFiltradas(excetoK = null) {
     const lim = mesLimite();
     const q = norm(filtros.busca);
     const uso = usoDasGuias(dados.exportacao, edicoes, ix);
-    return dados.exportacao
+    const lista = dados.exportacao
       .filter((r) => !filtros.filial || r.filial === filtros.filial)
       .filter((r) => !lim || !r.embarque || r.embarque.slice(0, 7) <= lim)
       .filter((r) => !filtros.cliente || r.cliente === filtros.cliente)
@@ -413,8 +452,37 @@ export async function renderShipment(link, alvo, ctx) {
         const e = edicoes.get(r.contrato) ?? {};
         return [r.contrato, r.cliente, r.importador, r.referencia, r.booking, e.guia, e.obs, e.local].some((x) => norm(x).includes(q));
       })
-      // como na planilha: pela previsão de carga (sem data no fim), depois o contrato
-      .sort((x, y) => (x.r.prev_carga ?? "9999").localeCompare(y.r.prev_carga ?? "9999") || x.r.contrato.localeCompare(y.r.contrato, LOCALE, { numeric: true }));
+      .filter((x) => [...colFiltro].every(([k, f]) => k === excetoK || passaFiltro(x, k, f)));
+    // como na planilha: pela previsão de carga (sem data no fim), depois o contrato
+    const padrao = (x, y) => (x.r.prev_carga ?? "9999").localeCompare(y.r.prev_carga ?? "9999") || x.r.contrato.localeCompare(y.r.contrato, LOCALE, { numeric: true });
+    if (!ordem) return lista.sort(padrao);
+    // classificação do filtro da coluna; vazias sempre no fim
+    return lista.sort((x, y) => {
+      const a = brutoCol(x, ordem.k), b = brutoCol(y, ordem.k);
+      const va = a == null || a === "", vb = b == null || b === "";
+      if (va || vb) return va && vb ? padrao(x, y) : va ? 1 : -1;
+      const c = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), LOCALE, { numeric: true, sensitivity: "base" });
+      return c * ordem.dir || padrao(x, y);
+    });
+  }
+  // texto da célula como aparece na tela (é o que a lista do filtro mostra)
+  function textoCol({ r, a }, k) {
+    const tipo = TIPO_COL[k];
+    if (tipo === "ed") return edicoes.get(r.contrato)?.[CAMPO[k]] ?? "";
+    if (tipo === "check") return a.avisos.length ? a.avisos.map((v) => v.txt).join("; ") : (a.guia || a.compra) ? "OK" : "";
+    return fmtCel(r[k], tipo);
+  }
+  // valor para classificar: número nos números, data ISO nas datas, texto no resto
+  function brutoCol(x, k) {
+    const tipo = TIPO_COL[k];
+    if (tipo === "n" || tipo === "n2") return x.r[k] == null || x.r[k] === "" ? null : Number(x.r[k]);
+    if (tipo === "d" || tipo === "m") return x.r[k] ?? null;
+    return textoCol(x, k);
+  }
+  function passaFiltro(x, k, f) {
+    if (f.valores && !f.valores.has(textoCol(x, k))) return false;
+    if (f.cor !== undefined && (fmtEf(x.r.contrato, k).fundo ?? null) !== f.cor) return false;
+    return true;
   }
   // situação de cada linha: é o que o filtro "Service order" e os cards de cima escolhem
   const SITUACOES = {
@@ -433,8 +501,8 @@ export async function renderShipment(link, alvo, ctx) {
     const opt = (v, rot, atual) => `<option value="${esc(v)}" ${atual === v ? "selected" : ""}>${esc(rot)}</option>`;
     alvo.innerHTML = `<div class="pos shp">
       <div class="pos-topo">
-        <div class="pos-data">${icon("clock")}<span>Digisul data as of <strong>${esc(em)}</strong></span><span class="muted">· updated daily at 6:00, or now with Refresh · Order, Notes and Warehouse are saved for everyone as you type${
-          mud?.inicio ? ` · ${esc(t("Digisul changes recorded since {d}", { d: diaMes(mud.inicio) }))}` : ""}</span></div>
+        <div class="pos-data">${icon("clock")}<span>Digisul data as of <strong>${esc(em)}</strong></span><span class="muted">· updated daily at 6:00, or now with Refresh · Order, Notes and Warehouse are saved for everyone as you type</span>${
+          mud?.inicio ? `<span class="muted"> · ${esc(t("Digisul changes recorded since {d}", { d: diaMes(mud.inicio) }))}</span>` : ""}</div>
         <div class="pos-acoes">
           <button class="btn" id="shpImportar" title="Bring Order, Notes and Warehouse from the Shipment spreadsheet (.xlsx)">${icon("upload")}<span>Import spreadsheet</span></button>
           <button class="btn" id="shpExportar" title="Download what is on screen as an Excel file">${icon("download")}<span>Excel</span></button>
@@ -455,6 +523,7 @@ export async function renderShipment(link, alvo, ctx) {
       <div id="shpSaiu"></div>
       <div class="pos-kpis" id="shpKpis"></div>
       <section class="pos-card shp-card">
+        <div class="shp-barra" id="shpBarra" data-sem-traducao>${barraHtml()}</div>
         <div class="shp-rolagem" id="shpTabela"></div>
       </section>
       <datalist id="shpGuiasL"></datalist><datalist id="shpLocaisL"></datalist>
@@ -462,6 +531,7 @@ export async function renderShipment(link, alvo, ctx) {
     preencherListas();
     desenharTabela();
     ligarEdicao(); // uma vez por desenho: a tabela troca, o contêiner fica
+    ligarPlanilha(); // seleção, formatação, comentários e filtros (estilo Excel)
 
     $("#shpAtualizar", alvo).addEventListener("click", () => carregar(true));
     $("#shpExportar", alvo).addEventListener("click", exportar);
@@ -599,11 +669,23 @@ export async function renderShipment(link, alvo, ctx) {
       ${kpi("alert", "Checks to look at", fmtN(comAviso.length), t("contracts"), comAviso.length ? "alerta" : "")}
       ${mud ? kpi("changed", "Changed in Digisul", fmtN(mudaram.length), esc(t(PERIODOS[filtros.mudou]))) : ""}`;
 
-    if (!visiveis.length) { $("#shpTabela", alvo).innerHTML = `<p class="muted qa-vazio">Nothing for this selection.</p>`; return; }
-    $("#shpTabela", alvo).innerHTML = `<table class="shp-tab"><thead><tr>${COLS.map(([k, rot, tipo]) =>
-      `<th class="${NUM.has(tipo) ? "num" : ""} ${tipo === "ed" ? "shp-ed-h" : ""} shp-c-${k}" data-dica="${k}" tabindex="0"><span class="shp-th">${esc(rot)}</span></th>`).join("")}</tr></thead>
+    atualizarBarra();
+    const rol = $("#shpTabela", alvo), topo = rol.scrollTop, esq = rol.scrollLeft;
+    if (!visiveis.length) {
+      rol.innerHTML = `<p class="muted qa-vazio">Nothing for this selection.</p>${colFiltro.size ? `<p class="qa-vazio" data-sem-traducao><button type="button" class="btn sm" data-acao="limpar-filtros">Limpar filtros das colunas</button></p>` : ""}`;
+      return;
+    }
+    // botão de filtro em cada coluna (AutoFiltro): funil quando filtrada, seta quando classificada
+    const fbtn = (k, rot) => {
+      const f = colFiltro.has(k), o = ordem?.k === k ? (ordem.dir > 0 ? "▲" : "▼") : "";
+      return `<button type="button" class="shp-fbtn ${f || o ? "on" : ""}" data-filtro="${k}" data-sem-traducao aria-haspopup="dialog"
+        title="${esc(f ? "Coluna filtrada: clique para mudar o filtro" : "Filtrar ou classificar esta coluna")}" aria-label="Filtro: ${esc(t(rot))}">${f ? "⧩" : ""}${o || (f ? "" : "▾")}</button>`;
+    };
+    rol.innerHTML = `<table class="shp-tab"><thead><tr><th class="shp-c-_n" title="Clique no número da linha para selecionar a linha inteira" data-sem-traducao></th>${COLS.map(([k, rot, tipo]) =>
+      `<th class="${NUM.has(tipo) ? "num" : ""} ${tipo === "ed" ? "shp-ed-h" : ""} shp-c-${k}" data-dica="${k}" tabindex="0"><span class="shp-th-w"><span class="shp-th">${esc(rot)}</span>${fbtn(k, rot)}</span></th>`).join("")}</tr></thead>
       <tbody>${visiveis.map(linhaHtml).join("")}</tbody>
-      <tfoot><tr>${COLS.map(([k], i) => `<td class="${k === "sacas" || k === "peso" || k === "containers" ? "num" : ""} shp-c-${k}">${i === 0 ? "Total" : ["sacas", "peso", "containers"].includes(k) ? esc(fmtN(visiveis.reduce((s, x) => s + (x.r[k] ?? 0), 0))) : ""}</td>`).join("")}</tr></tfoot></table>`;
+      <tfoot><tr><td class="shp-c-_n"></td>${COLS.map(([k], i) => `<td class="${k === "sacas" || k === "peso" || k === "containers" ? "num" : ""} shp-c-${k}">${i === 0 ? "Total" : ["sacas", "peso", "containers"].includes(k) ? esc(fmtN(visiveis.reduce((s, x) => s + (x.r[k] ?? 0), 0))) : ""}</td>`).join("")}</tr></tfoot></table>`;
+    rol.scrollTop = topo; rol.scrollLeft = esq;
   }
 
   // contratos a embarcar que sumiram do Digisul no período (renomeados, divididos ou cancelados):
@@ -617,22 +699,31 @@ export async function renderShipment(link, alvo, ctx) {
     caixa.innerHTML = `<div class="aviso-inline alerta shp-saiu">${icon("info")}<span>${esc(t("Left the Digisul list in this period (renamed, split or cancelled):"))} ${sairam.map(item).join(", ")}</span></div>`;
   }
 
-  function linhaHtml({ r, a }) {
+  function linhaHtml({ r, a }, i) {
     const e = edicoes.get(r.contrato) ?? {};
     const quem = e.atualizado_em ? t("Changed by {p} {q}", { p: e.atualizado_por ?? "?", q: tempoRelativo(e.atualizado_em) }) : "";
     const atras = r.prev_carga && r.prev_carga < dados.hoje;
     const mc = resumo.get(r.contrato);
-    return `<tr data-c="${esc(r.contrato)}" class="${atras ? "shp-atras" : ""}">${COLS.map(([k, , tipo]) => {
+    const linhaSel = sel.linhas.has(r.contrato);
+    // formato, seleção e comentário de cada célula (estilo Excel)
+    const extra = (k) => {
+      const f = fmtEf(r.contrato, k);
+      const cls = [f.fundo || f.cor || f.negrito ? "shp-fmt" : "", f.comentario ? "shp-com" : "", linhaSel || sel.cel.has(CH(r.contrato, k)) ? "shp-sel" : ""].join(" ");
+      const st = estiloFmt(f);
+      return { cls, atr: ` data-k="${k}"${st ? ` style="${st}"` : ""}` };
+    };
+    return `<tr data-c="${esc(r.contrato)}" class="${atras ? "shp-atras" : ""}"><td class="shp-c-_n shp-n ${linhaSel ? "shp-sel" : ""}" data-k="_n" data-sem-traducao>${i + 1}</td>${COLS.map(([k, , tipo]) => {
+      const x_ = extra(k);
       if (tipo === "ed") {
         const campo = CAMPO[k];
         const lista = campo === "guia" ? "shpGuiasL" : campo === "local" ? "shpLocaisL" : "";
         const ph = campo === "local" && a.sugestao ? a.sugestao : "";
-        return `<td class="shp-ed shp-c-${k}"><input class="shp-in" data-f="${campo}" value="${esc(e[campo] ?? "")}" ${lista ? `list="${lista}"` : ""}
+        return `<td class="shp-ed shp-c-${k} ${x_.cls}"${x_.atr}><input class="shp-in" data-f="${campo}" value="${esc(e[campo] ?? "")}" ${lista ? `list="${lista}"` : ""}
           ${ph ? `placeholder="${esc(ph)}"` : ""} title="${esc(quem)}" aria-label="${esc(campo)} ${esc(r.contrato)}" autocomplete="off" spellcheck="false">
           ${campo === "guia" ? `<div class="shp-sub">${infoGuia(a)}</div>` : ""}
           ${campo === "local" && ph && semLocal(e.local) ? `<div class="shp-sub"><button type="button" class="link shp-usar" title="Use the warehouse from Digisul">${icon("check")}<span>Use</span> ${esc(ph)}</button></div>` : ""}</td>`;
       }
-      if (tipo === "check") return `<td class="shp-check">${celCheck(a)}</td>`;
+      if (tipo === "check") return `<td class="shp-check shp-c-${k} ${x_.cls}"${x_.atr}>${celCheck(a)}</td>`;
       const v = fmtCel(r[k], tipo);
       const longo = k === "qualidade" || k === "cliente";
       const x = mc?.campos.get(k);
@@ -643,7 +734,7 @@ export async function renderShipment(link, alvo, ctx) {
       const conteudo = k === "navio" && logi
         ? `<button type="button" class="shp-nav" data-c="${esc(r.contrato)}" aria-haspopup="dialog" aria-expanded="false">${esc(v || "—")}</button>`
         : esc(longo ? cortar(v, k === "cliente" ? 30 : 60) : v);
-      return `<td class="${NUM.has(tipo) ? "num" : ""} shp-c-${k} ${x ? "shp-mudou" : ""}" ${titulo ? `title="${esc(titulo)}"` : ""}>${conteudo}${selo}</td>`;
+      return `<td class="${NUM.has(tipo) ? "num" : ""} shp-c-${k} ${x ? "shp-mudou" : ""} ${x_.cls}"${x_.atr} ${titulo ? `title="${esc(titulo)}"` : ""}>${conteudo}${selo}</td>`;
     }).join("")}</tr>`;
   }
   // ao lado do contrato: "New" se entrou na lista no período; senão quantos campos mudaram
@@ -730,6 +821,529 @@ export async function renderShipment(link, alvo, ctx) {
     tab.addEventListener("click", (e) => { const b = e.target.closest(".shp-usar"); if (b) usarSugestao(b.closest("td")); });
   }
 
+  // ================================================================ estilo Excel
+  // Seleção (clique, Shift, Ctrl, arrastar; número da linha = linha inteira), formatação
+  // (preenchimento, cor da letra, negrito), comentário na célula, menu do botão direito,
+  // Ctrl+C e AutoFiltro por coluna. Os formatos valem para todos (seção 46).
+  const COLK = COLS.map(([k]) => k);
+  let ultFundo = "#ffff00", ultLetra = "#c00000";
+  let ctrlDoc = null; // ouvintes no document/window desta tela (saem quando a tela fecha)
+
+  function fmtEf(contrato, k) {
+    const l = fmts?.get(CH(contrato)) ?? {}, c = fmts?.get(CH(contrato, k)) ?? {};
+    return { fundo: c.fundo || l.fundo || null, cor: c.cor || l.cor || null, negrito: !!(c.negrito || l.negrito),
+      comentario: c.comentario || null, por: c.atualizado_por, em: c.atualizado_em };
+  }
+  const visivel = () => new Set(visiveis.map((x) => x.r.contrato));
+  const temSel = () => sel.cel.size > 0 || sel.linhas.size > 0;
+
+  function barraHtml() {
+    const sw = (cor, nome, acao) => `<button type="button" class="shp-sw" data-acao="${acao}" data-cor="${cor}" title="${esc(nome)}" aria-label="${esc(nome)}" style="background-color:${cor}"></button>`;
+    const fmt = fmts ? `<span class="shp-barra-g">
+        <span class="shp-split">
+          <button type="button" class="btn sm shp-bb" data-acao="fundo" title="Cor de preenchimento: pinta as células ou as linhas selecionadas"><span class="shp-ico">Preencher</span><i class="shp-tira" id="shpTiraFundo" style="background-color:${ultFundo}"></i></button><button type="button" class="btn sm shp-bb shp-seta" data-menu="fundo" aria-haspopup="true" title="Escolher a cor de preenchimento">▾</button>
+          <div class="shp-menu" data-menu-de="fundo" hidden><div class="shp-cores">${PALETA_FUNDO.map(([c, n]) => sw(c, n, "fundo")).join("")}</div><button type="button" class="shp-menu-item" data-acao="sem-fundo">Sem preenchimento</button></div>
+        </span>
+        <span class="shp-split">
+          <button type="button" class="btn sm shp-bb" data-acao="letra" title="Cor da letra"><span class="shp-ico shp-ico-a">A</span><i class="shp-tira" id="shpTiraLetra" style="background-color:${ultLetra}"></i></button><button type="button" class="btn sm shp-bb shp-seta" data-menu="letra" aria-haspopup="true" title="Escolher a cor da letra">▾</button>
+          <div class="shp-menu" data-menu-de="letra" hidden><div class="shp-cores">${PALETA_LETRA.map(([c, n]) => sw(c, n, "letra")).join("")}</div><button type="button" class="shp-menu-item" data-acao="letra-auto">Automática</button></div>
+        </span>
+        <button type="button" class="btn sm shp-bb shp-neg" data-acao="negrito" title="Negrito (Ctrl+B)">N</button>
+        <button type="button" class="btn sm shp-bb" data-acao="comentario" title="Inserir ou editar o comentário da célula (Shift+F2)">Comentário</button>
+        <button type="button" class="btn sm shp-bb" data-acao="limpar" title="Tira as cores e o negrito da seleção (os comentários ficam)">Limpar formatação</button>
+      </span>` : "";
+    return `${fmt}<span class="shp-barra-info" id="shpSelInfo"></span>
+      <button type="button" class="btn sm" data-acao="limpar-filtros" id="shpLimparFiltros" hidden>Limpar filtros das colunas</button>`;
+  }
+  function atualizarBarra() {
+    const barra = $("#shpBarra", alvo);
+    if (!barra) return;
+    const vis = visivel();
+    const nl = [...sel.linhas].filter((c) => vis.has(c)).length;
+    const nc = [...sel.cel].filter((k) => vis.has(k.split("\u0001")[0]) && !sel.linhas.has(k.split("\u0001")[0])).length;
+    const partes = [nl && `${nl} ${nl === 1 ? "linha selecionada" : "linhas selecionadas"}`, nc && `${nc} ${nc === 1 ? "célula selecionada" : "células selecionadas"}`].filter(Boolean);
+    $("#shpSelInfo", barra).textContent = partes.length ? partes.join(" · ")
+      : "Clique numa célula para selecionar (Shift ou Ctrl para várias) ou no número da linha para a linha inteira.";
+    $$(".shp-bb", barra).forEach((b) => { b.disabled = !nl && !nc; });
+    const com = $('[data-acao="comentario"]', barra);
+    if (com) com.disabled = !celulaAtiva();
+    $("#shpLimparFiltros", barra).hidden = !colFiltro.size && !ordem;
+  }
+  // célula para comentar: a última clicada, se ainda estiver na tela
+  function celulaAtiva() {
+    if (!sel.ativa) return null;
+    const [c, k] = sel.ativa.split("\u0001");
+    return visivel().has(c) && k && k !== "_n" ? { contrato: c, coluna: k } : null;
+  }
+
+  // ---------------------------------------------------------------- seleção
+  const posLinha = (tr) => [...tr.parentElement.children].indexOf(tr);
+  const retangulo = (i1, j1, i2, j2) => {
+    const s = new Set();
+    for (let i = Math.min(i1, i2); i <= Math.max(i1, i2); i++)
+      for (let j = Math.min(j1, j2); j <= Math.max(j1, j2); j++) if (visiveis[i]) s.add(CH(visiveis[i].r.contrato, COLK[j]));
+    return s;
+  };
+  function selecionarCelula(i, k, e) {
+    const c = visiveis[i]?.r.contrato;
+    if (!c) return;
+    const j = COLK.indexOf(k), soma = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && sel.ancora?.tipo === "c") return estenderCelulas(i, k);
+    if (!soma) { sel.cel.clear(); sel.linhas.clear(); }
+    const key = CH(c, k);
+    const tirar = soma && sel.cel.has(key);
+    sel.fixas = new Set(sel.cel);
+    if (tirar) { sel.fixas.delete(key); sel.cel.delete(key); } else sel.cel.add(key);
+    sel.ancora = tirar ? null : { tipo: "c", i, j };
+    sel.ativa = tirar ? null : key;
+  }
+  function estenderCelulas(i, k) {
+    if (sel.ancora?.tipo !== "c") return;
+    sel.cel = new Set([...(sel.fixas ?? []), ...retangulo(sel.ancora.i, sel.ancora.j, i, COLK.indexOf(k))]);
+  }
+  function selecionarLinhas(i, e) {
+    const c = visiveis[i]?.r.contrato;
+    if (!c) return;
+    const soma = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && sel.ancora?.tipo === "l") return estenderLinhas(i);
+    if (!soma) { sel.cel.clear(); sel.linhas.clear(); }
+    const tirar = soma && sel.linhas.has(c);
+    sel.fixasL = new Set(sel.linhas);
+    if (tirar) { sel.fixasL.delete(c); sel.linhas.delete(c); } else sel.linhas.add(c);
+    sel.ancora = tirar ? null : { tipo: "l", i };
+    sel.ativa = null;
+  }
+  function estenderLinhas(i) {
+    if (sel.ancora?.tipo !== "l") return;
+    const s = new Set(sel.fixasL ?? []);
+    for (let x = Math.min(sel.ancora.i, i); x <= Math.max(sel.ancora.i, i); x++) if (visiveis[x]) s.add(visiveis[x].r.contrato);
+    sel.linhas = s;
+  }
+  function limparSelecao() {
+    sel.cel.clear(); sel.linhas.clear(); sel.ancora = null; sel.ativa = null;
+    pintarSelecao();
+  }
+  function pintarSelecao() {
+    for (const tr of $$("#shpTabela tbody tr[data-c]", alvo)) {
+      const c = tr.dataset.c, linha = sel.linhas.has(c);
+      for (const td of tr.children) {
+        const k = td.dataset.k;
+        if (!k) continue;
+        const key = CH(c, k);
+        td.classList.toggle("shp-sel", linha || (k !== "_n" && sel.cel.has(key)));
+        td.classList.toggle("shp-ativa", key === sel.ativa);
+      }
+    }
+    atualizarBarra();
+  }
+  // formato das linhas mexidas (sem redesenhar a tabela: os campos não perdem o foco)
+  function repintar(contratos) {
+    for (const c of contratos) {
+      const tr = $(`#shpTabela tbody tr[data-c="${CSS.escape(c)}"]`, alvo);
+      if (!tr) continue;
+      for (const td of tr.children) {
+        const k = td.dataset.k;
+        if (!k || k === "_n") continue;
+        const f = fmtEf(c, k);
+        td.style.cssText = estiloFmt(f);
+        td.classList.toggle("shp-fmt", !!(f.fundo || f.cor || f.negrito));
+        td.classList.toggle("shp-com", !!f.comentario);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- formatação
+  // alvos: as linhas inteiras selecionadas (coluna "") e as células fora delas, só as da tela
+  function alvosSel() {
+    const vis = visivel(), l = [];
+    for (const c of sel.linhas) if (vis.has(c)) l.push({ contrato: c, coluna: "" });
+    for (const key of sel.cel) {
+      const [c, k] = key.split("\u0001");
+      if (vis.has(c) && !sel.linhas.has(c) && k !== "_n") l.push({ contrato: c, coluna: k });
+    }
+    return l;
+  }
+  const semFormatacao = () => { toast("A formatação ainda não está instalada no banco (seção 46 do schema.sql).", "erro"); };
+  async function aplicarFmt(props) {
+    if (!fmts) return semFormatacao();
+    const alvos = alvosSel();
+    if (!alvos.length) { toast("Selecione as células ou as linhas primeiro."); return; }
+    const antes = new Map(), mudados = new Map();
+    const mexer = (contrato, coluna, p) => {
+      const key = CH(contrato, coluna);
+      if (!antes.has(key)) antes.set(key, fmts.get(key) ?? null);
+      const atual = mudados.get(key) ?? fmts.get(key) ?? {};
+      mudados.set(key, { contrato, coluna, fundo: atual.fundo ?? null, cor: atual.cor ?? null, negrito: !!atual.negrito, comentario: atual.comentario ?? null, ...p });
+    };
+    for (const a of alvos) {
+      mexer(a.contrato, a.coluna, props);
+      // linha inteira: a cor da linha passa por cima da das células (como pintar a linha no Excel)
+      if (a.coluna === "") {
+        const tirar = Object.fromEntries(Object.keys(props).map((p) => [p, p === "negrito" ? false : null]));
+        for (const f of fmts.values()) if (f.contrato === a.contrato && f.coluna !== "" && Object.keys(props).some((p) => f[p])) mexer(a.contrato, f.coluna, tirar);
+      }
+    }
+    await gravarFmts(mudados, antes);
+  }
+  async function gravarFmts(mudados, antes) {
+    const contratos = [...new Set([...mudados.values()].map((r) => r.contrato))];
+    for (const [key, rec] of mudados) { if (fmtVazio(rec)) fmts.delete(key); else fmts.set(key, rec); }
+    repintar(contratos);
+    try {
+      const salvos = await api.salvarFormatos([...mudados.values()]);
+      for (const s of salvos) fmts.set(CH(s.contrato, s.coluna), s);
+    } catch (e) {
+      for (const [key, v] of antes) { if (v) fmts.set(key, v); else fmts.delete(key); }
+      repintar(contratos);
+      toast(`Não foi possível salvar a formatação: ${e.message}`, "erro");
+    }
+  }
+  function alternarNegrito() {
+    const alvos = alvosSel();
+    const todos = alvos.length && alvos.every((a) => (a.coluna === "" ? !!fmts?.get(CH(a.contrato))?.negrito : fmtEf(a.contrato, a.coluna).negrito));
+    return aplicarFmt({ negrito: !todos });
+  }
+
+  // ---------------------------------------------------------------- comentários
+  let comEd, comBox, menuCtx, filtroPop;
+  function popCorpo(id, cls) {
+    document.getElementById(id)?.remove();
+    const el = document.createElement("div");
+    el.id = id;
+    el.className = cls;
+    el.hidden = true;
+    el.setAttribute("data-sem-traducao", "");
+    document.body.appendChild(el);
+    return el;
+  }
+  const quando = (iso) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+  function posicionarJunto(el, ref, { largura } = {}) {
+    el.hidden = false;
+    el.style.maxHeight = "";
+    const r = ref.getBoundingClientRect(), w = largura ?? el.offsetWidth;
+    let h = el.offsetHeight;
+    const x = Math.min(Math.max(8, r.left), innerWidth - w - 8);
+    const baixo = innerHeight - r.bottom - 12, cima = r.top - 12;
+    let y;
+    if (h <= baixo) y = r.bottom + 4;
+    else if (h <= cima) y = r.top - h - 4;
+    else { h = Math.max(baixo, cima); el.style.maxHeight = `${h}px`; y = baixo >= cima ? r.bottom + 4 : 8; }
+    el.style.left = `${x}px`;
+    el.style.top = `${Math.max(8, y)}px`;
+  }
+  function tdDe(contrato, coluna) {
+    return $(`#shpTabela tbody tr[data-c="${CSS.escape(contrato)}"] td[data-k="${coluna}"]`, alvo);
+  }
+  function editarComentario() {
+    if (!fmts) return semFormatacao();
+    const a = celulaAtiva();
+    if (!a) { toast("Clique numa célula para comentar."); return; }
+    const td = tdDe(a.contrato, a.coluna);
+    if (!td) return;
+    const f = fmts.get(CH(a.contrato, a.coluna));
+    esconderComentario();
+    comEd.innerHTML = `<div class="shp-ce-tit"><b>${esc(a.contrato)}</b> · ${esc(t(ROT_COL[a.coluna]))}</div>
+      <textarea maxlength="2000" rows="4" placeholder="Escreva o comentário…">${esc(f?.comentario ?? "")}</textarea>
+      ${f?.comentario ? `<div class="shp-ce-quem">Por ${esc(f.atualizado_por ?? "?")} em ${esc(quando(f.atualizado_em))}</div>` : ""}
+      <div class="shp-ce-acoes">${f?.comentario ? `<button type="button" class="btn sm" data-ce="excluir">Excluir</button>` : ""}<span></span>
+        <button type="button" class="btn sm" data-ce="cancelar">Cancelar</button><button type="button" class="btn sm btn-pri" data-ce="salvar">Salvar</button></div>`;
+    comEd.dataset.alvo = CH(a.contrato, a.coluna);
+    posicionarJunto(comEd, td, { largura: 300 });
+    const ta = $("textarea", comEd);
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }
+  async function salvarComentario(texto) {
+    const [contrato, coluna] = comEd.dataset.alvo.split("\u0001");
+    comEd.hidden = true;
+    const key = CH(contrato, coluna), atual = fmts.get(key) ?? {};
+    const novo = String(texto ?? "").trim().slice(0, 2000) || null;
+    if ((atual.comentario ?? null) === novo) return;
+    await gravarFmts(new Map([[key, { contrato, coluna, fundo: atual.fundo ?? null, cor: atual.cor ?? null, negrito: !!atual.negrito, comentario: novo }]]),
+      new Map([[key, fmts.get(key) ?? null]]));
+  }
+  function mostrarComentario(td) {
+    const c = td.parentElement.dataset.c, k = td.dataset.k;
+    const f = fmts?.get(CH(c, k));
+    if (!f?.comentario || !comEd.hidden) return;
+    comBox.innerHTML = `<b>${esc(f.atualizado_por ?? "")}</b>${f.atualizado_em ? ` <small>${esc(quando(f.atualizado_em))}</small>` : ""}<p>${esc(f.comentario)}</p>`;
+    posicionarJunto(comBox, td, { largura: 280 });
+  }
+  const esconderComentario = () => { if (comBox) comBox.hidden = true; };
+
+  // ---------------------------------------------------------------- copiar (Ctrl+C)
+  async function copiarSel() {
+    const vis = visiveis.filter((x) => sel.linhas.has(x.r.contrato) || COLK.some((k) => sel.cel.has(CH(x.r.contrato, k))));
+    if (!vis.length) return;
+    const cols = sel.linhas.size ? COLK : COLK.filter((k) => vis.some((x) => sel.cel.has(CH(x.r.contrato, k))));
+    const tsv = vis.map((x) => cols.map((k) => String(textoCol(x, k)).replace(/[\t\n\r]+/g, " ")).join("\t")).join("\n");
+    try {
+      await navigator.clipboard.writeText(tsv);
+      toast(`Copiado: ${vis.length} ${vis.length === 1 ? "linha" : "linhas"} × ${cols.length} ${cols.length === 1 ? "coluna" : "colunas"}. Pode colar no Excel.`);
+    } catch { toast("O navegador não deixou copiar.", "erro"); }
+  }
+
+  // ---------------------------------------------------------------- menu do botão direito
+  function abrirMenuCtx(ev, td) {
+    const c = td.parentElement.dataset.c, k = td.dataset.k;
+    const temCom = !!fmts?.get(CH(c, k))?.comentario;
+    const sw = (cor, nome) => `<button type="button" class="shp-sw" data-acao="fundo" data-cor="${cor}" title="${esc(nome)}" aria-label="${esc(nome)}" style="background-color:${cor}"></button>`;
+    menuCtx.innerHTML = `<button type="button" class="shp-menu-item" data-acao="copiar">Copiar <kbd>Ctrl+C</kbd></button>
+      ${fmts ? `${k !== "_n" ? `<button type="button" class="shp-menu-item" data-acao="comentario">${temCom ? "Editar comentário" : "Inserir comentário"} <kbd>Shift+F2</kbd></button>` : ""}
+      ${temCom ? `<button type="button" class="shp-menu-item" data-acao="excluir-comentario">Excluir comentário</button>` : ""}
+      <div class="shp-menu-sep"></div>
+      <div class="shp-menu-rot">Preencher</div><div class="shp-cores">${PALETA_FUNDO.slice(0, 12).map(([cor, n]) => sw(cor, n)).join("")}</div>
+      <button type="button" class="shp-menu-item" data-acao="sem-fundo">Sem preenchimento</button>
+      <button type="button" class="shp-menu-item" data-acao="negrito">Negrito <kbd>Ctrl+B</kbd></button>
+      <button type="button" class="shp-menu-item" data-acao="limpar">Limpar formatação</button>` : ""}`;
+    menuCtx.hidden = false;
+    const w = menuCtx.offsetWidth, h = menuCtx.offsetHeight;
+    menuCtx.style.left = `${Math.min(ev.clientX, innerWidth - w - 8)}px`;
+    menuCtx.style.top = `${Math.max(8, Math.min(ev.clientY, innerHeight - h - 8))}px`;
+  }
+  function fecharMenus(exceto) {
+    $$(".shp-menu", alvo).forEach((m) => { if (m !== exceto) m.hidden = true; });
+    if (menuCtx && menuCtx !== exceto) menuCtx.hidden = true;
+    if (filtroPop && filtroPop !== exceto) filtroPop.hidden = true;
+  }
+
+  // ---------------------------------------------------------------- ações (barra e menu)
+  function executar(acao, cor) {
+    fecharMenus();
+    if (acao === "copiar") return copiarSel();
+    if (acao === "limpar-filtros") { colFiltro.clear(); ordem = null; return desenharTabela(); }
+    if (!fmts) return semFormatacao();
+    if (acao === "fundo") { if (cor) ultFundo = cor; $("#shpTiraFundo", alvo)?.style.setProperty("background-color", ultFundo); return aplicarFmt({ fundo: ultFundo }); }
+    if (acao === "sem-fundo") return aplicarFmt({ fundo: null });
+    if (acao === "letra") { if (cor) ultLetra = cor; $("#shpTiraLetra", alvo)?.style.setProperty("background-color", ultLetra); return aplicarFmt({ cor: ultLetra }); }
+    if (acao === "letra-auto") return aplicarFmt({ cor: null });
+    if (acao === "negrito") return alternarNegrito();
+    if (acao === "limpar") return aplicarFmt({ fundo: null, cor: null, negrito: false });
+    if (acao === "comentario") return editarComentario();
+    if (acao === "excluir-comentario") {
+      const a = celulaAtiva();
+      if (!a) return;
+      comEd.dataset.alvo = CH(a.contrato, a.coluna);
+      return salvarComentario(null);
+    }
+  }
+
+  // ---------------------------------------------------------------- AutoFiltro
+  function abrirFiltro(btn) {
+    const k = btn.dataset.filtro;
+    if (!filtroPop.hidden && filtroPop.dataset.k === k) { filtroPop.hidden = true; return; }
+    fecharMenus();
+    const base = linhasFiltradas(k);
+    const cont = new Map(), bruto = new Map();
+    for (const x of base) {
+      const v = String(textoCol(x, k) ?? "");
+      cont.set(v, (cont.get(v) ?? 0) + 1);
+      if (!bruto.has(v)) bruto.set(v, brutoCol(x, k));
+    }
+    const valores = [...cont.keys()].sort((a, b) => {
+      if (a === "" || b === "") return a === "" ? 1 : b === "" ? -1 : 0;
+      const x = bruto.get(a), y = bruto.get(b);
+      return typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR", { numeric: true, sensitivity: "base" });
+    });
+    const tipo = TIPO_COL[k];
+    const [az, za] = tipo === "n" || tipo === "n2" ? ["do menor para o maior", "do maior para o menor"]
+      : tipo === "d" || tipo === "m" ? ["do mais antigo para o mais novo", "do mais novo para o mais antigo"] : ["de A a Z", "de Z a A"];
+    const f = colFiltro.get(k);
+    const cores = [...new Set(base.map((x) => fmtEf(x.r.contrato, k).fundo).filter(Boolean))];
+    const semCor = base.some((x) => !fmtEf(x.r.contrato, k).fundo);
+    filtroPop.dataset.k = k;
+    filtroPop.innerHTML = `<div class="shp-fp-tit">${esc(t(ROT_COL[k]))}</div>
+      <button type="button" class="shp-menu-item ${ordem?.k === k && ordem.dir > 0 ? "on" : ""}" data-ord="1">↑ Classificar ${az}</button>
+      <button type="button" class="shp-menu-item ${ordem?.k === k && ordem.dir < 0 ? "on" : ""}" data-ord="-1">↓ Classificar ${za}</button>
+      ${cores.length ? `<div class="shp-menu-sep"></div><div class="shp-menu-rot">Filtrar por cor de preenchimento</div>
+        <div class="shp-cores">${cores.map((c) => `<button type="button" class="shp-sw ${f?.cor === c ? "on" : ""}" data-fcor="${c}" title="${esc(NOME_COR.get(c) ?? c)}" style="background-color:${c}"></button>`).join("")}
+        ${semCor ? `<button type="button" class="shp-fp-mini ${f?.cor === null ? "on" : ""}" data-fcor="">Sem preenchimento</button>` : ""}</div>` : ""}
+      <div class="shp-menu-sep"></div>
+      <input type="search" class="shp-fp-busca" placeholder="Pesquisar" aria-label="Pesquisar valores">
+      <div class="shp-fp-lista">
+        <label class="shp-fp-todos"><input type="checkbox" data-todos><span>(Selecionar tudo)</span></label>
+        ${valores.map((v, i) => `<label data-i="${i}"><input type="checkbox" data-i="${i}" ${!f?.valores || f.valores.has(v) ? "checked" : ""}><span>${esc(v === "" ? "(Vazias)" : v)}</span><b>${cont.get(v)}</b></label>`).join("")}
+      </div>
+      <div class="shp-fp-msg" hidden>Marque pelo menos um valor.</div>
+      <div class="shp-fp-acoes"><button type="button" class="btn sm" data-fp="limpar" ${f || ordem?.k === k ? "" : "disabled"}>Limpar filtro</button><span></span>
+        <button type="button" class="btn sm" data-fp="cancelar">Cancelar</button><button type="button" class="btn sm btn-pri" data-fp="ok">OK</button></div>`;
+    filtroPop._valores = valores;
+    marcarTodos();
+    posicionarJunto(filtroPop, btn.closest("th"), { largura: 300 });
+    $(".shp-fp-busca", filtroPop).focus();
+  }
+  // "(Selecionar tudo)": marcado, desmarcado ou meio-termo, olhando só os valores à mostra
+  function marcarTodos() {
+    const cx = $$(".shp-fp-lista label[data-i]:not([hidden]) input", filtroPop);
+    const todos = $("[data-todos]", filtroPop);
+    const n = cx.filter((c) => c.checked).length;
+    todos.checked = cx.length > 0 && n === cx.length;
+    todos.indeterminate = n > 0 && n < cx.length;
+  }
+  function confirmarFiltro() {
+    const k = filtroPop.dataset.k, valores = filtroPop._valores;
+    const busca = $(".shp-fp-busca", filtroPop).value.trim();
+    // com pesquisa, vale o que está marcado entre os valores à mostra (como no Excel)
+    const marcados = $$(`.shp-fp-lista label[data-i]${busca ? ":not([hidden])" : ""} input`, filtroPop).filter((c) => c.checked).map((c) => valores[+c.dataset.i]);
+    if (!marcados.length) { $(".shp-fp-msg", filtroPop).hidden = false; return; }
+    const f = { ...(colFiltro.get(k) ?? {}) };
+    f.valores = !busca && marcados.length === valores.length ? null : new Set(marcados);
+    if (!f.valores && f.cor === undefined) colFiltro.delete(k); else colFiltro.set(k, f);
+    filtroPop.hidden = true;
+    desenharTabela();
+  }
+  function ligarFiltroPop() {
+    filtroPop.addEventListener("click", (e) => {
+      const k = filtroPop.dataset.k;
+      const o = e.target.closest("[data-ord]");
+      if (o) { const dir = +o.dataset.ord; ordem = ordem?.k === k && ordem.dir === dir ? null : { k, dir }; filtroPop.hidden = true; return desenharTabela(); }
+      const c = e.target.closest("[data-fcor]");
+      if (c) {
+        const cor = c.dataset.fcor || null, f = { ...(colFiltro.get(k) ?? { valores: null }) };
+        if (f.cor === cor) delete f.cor; else f.cor = cor;
+        if (!f.valores && f.cor === undefined) colFiltro.delete(k); else colFiltro.set(k, f);
+        filtroPop.hidden = true;
+        return desenharTabela();
+      }
+      const b = e.target.closest("[data-fp]");
+      if (!b) return;
+      if (b.dataset.fp === "cancelar") filtroPop.hidden = true;
+      else if (b.dataset.fp === "ok") confirmarFiltro();
+      else if (b.dataset.fp === "limpar") { colFiltro.delete(k); if (ordem?.k === k) ordem = null; filtroPop.hidden = true; desenharTabela(); }
+    });
+    filtroPop.addEventListener("change", (e) => {
+      if (e.target.matches("[data-todos]")) $$(".shp-fp-lista label[data-i]:not([hidden]) input", filtroPop).forEach((c) => { c.checked = e.target.checked; });
+      $(".shp-fp-msg", filtroPop).hidden = true;
+      marcarTodos();
+    });
+    filtroPop.addEventListener("input", (e) => {
+      if (!e.target.matches(".shp-fp-busca")) return;
+      const q = norm(e.target.value);
+      $$(".shp-fp-lista label[data-i]", filtroPop).forEach((l) => { l.hidden = !!q && !norm(l.textContent).includes(q); });
+      marcarTodos();
+    });
+    filtroPop.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); confirmarFiltro(); } });
+  }
+
+  // ---------------------------------------------------------------- ligação dos eventos
+  function ligarPlanilha() {
+    ctrlDoc?.abort();
+    ctrlDoc = new AbortController();
+    const { signal } = ctrlDoc;
+    comEd = popCorpo("shpComEd", "shp-flut shp-com-ed");
+    comBox = popCorpo("shpComBox", "shp-flut shp-com-box");
+    menuCtx = popCorpo("shpMenuCtx", "shp-flut shp-menu-ctx");
+    filtroPop = popCorpo("shpFiltroPop", "shp-flut shp-filtro-pop");
+    ligarFiltroPop();
+    // tela fechada (outra página): tira os ouvintes e os balões do body
+    const vivo = () => {
+      if (alvo.isConnected) return true;
+      ctrlDoc.abort();
+      [comEd, comBox, menuCtx, filtroPop].forEach((el) => el.remove());
+      return false;
+    };
+    const tab = $("#shpTabela", alvo), barra = $("#shpBarra", alvo);
+    let arrastando = null;
+
+    tab.addEventListener("mousedown", (e) => {
+      if (e.button !== 0 || e.target.closest(".shp-fbtn")) return;
+      const td = e.target.closest("tbody td[data-k]");
+      if (!td) return;
+      const i = posLinha(td.parentElement), k = td.dataset.k;
+      const controle = e.target.closest("input, button, a, select, .shp-sub");
+      if (k === "_n") selecionarLinhas(i, e);
+      else selecionarCelula(i, k, e);
+      if (!controle) {
+        // sem selecionar texto ao arrastar; o campo que estava sendo digitado sai e salva
+        e.preventDefault();
+        if (document.activeElement?.matches?.(".shp-in")) document.activeElement.blur();
+        arrastando = k === "_n" ? "l" : "c";
+      }
+      pintarSelecao();
+    });
+    tab.addEventListener("mouseover", (e) => {
+      const td = e.target.closest("tbody td[data-k]");
+      if (arrastando && td) {
+        const i = posLinha(td.parentElement);
+        if (arrastando === "l") estenderLinhas(i); else if (td.dataset.k !== "_n") estenderCelulas(i, td.dataset.k);
+        pintarSelecao();
+        return;
+      }
+      if (td?.classList.contains("shp-com")) mostrarComentario(td); else esconderComentario();
+    });
+    tab.addEventListener("mouseleave", esconderComentario);
+    tab.addEventListener("click", (e) => {
+      const b = e.target.closest(".shp-fbtn");
+      if (b) { e.stopPropagation(); abrirFiltro(b); return; }
+      if (e.target.closest('[data-acao="limpar-filtros"]')) executar("limpar-filtros");
+    });
+    tab.addEventListener("contextmenu", (e) => {
+      const td = e.target.closest("tbody td[data-k]");
+      if (!td || e.target.closest("input")) return; // no campo de digitar fica o menu do navegador (colar)
+      e.preventDefault();
+      const c = td.parentElement.dataset.c, k = td.dataset.k;
+      const dentro = sel.linhas.has(c) || sel.cel.has(CH(c, k));
+      if (!dentro) { if (k === "_n") selecionarLinhas(posLinha(td.parentElement), {}); else selecionarCelula(posLinha(td.parentElement), k, {}); }
+      else if (k !== "_n") sel.ativa = CH(c, k);
+      pintarSelecao();
+      fecharMenus();
+      abrirMenuCtx(e, td);
+    });
+    tab.addEventListener("scroll", () => { fecharMenus(); esconderComentario(); });
+
+    barra.addEventListener("click", (e) => {
+      const m = e.target.closest("[data-menu]");
+      if (m) {
+        const menu = $(`[data-menu-de="${m.dataset.menu}"]`, barra);
+        const abrir = menu.hidden;
+        fecharMenus();
+        menu.hidden = !abrir;
+        return;
+      }
+      const b = e.target.closest("[data-acao]");
+      if (b && !b.disabled) executar(b.dataset.acao, b.dataset.cor);
+    });
+    // os botões da barra e do menu não tiram o foco do campo nem a seleção
+    barra.addEventListener("mousedown", (e) => { if (e.target.closest("button") && !document.activeElement?.matches?.(".shp-in")) e.preventDefault(); });
+    menuCtx.addEventListener("click", (e) => { const b = e.target.closest("[data-acao]"); if (b) executar(b.dataset.acao, b.dataset.cor); });
+
+    comEd.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ce]");
+      if (!b) return;
+      if (b.dataset.ce === "cancelar") comEd.hidden = true;
+      else salvarComentario(b.dataset.ce === "excluir" ? null : $("textarea", comEd).value);
+    });
+    comEd.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); salvarComentario($("textarea", comEd).value); }
+      if (e.key === "Escape") { e.stopPropagation(); comEd.hidden = true; }
+    });
+
+    document.addEventListener("mouseup", () => { arrastando = null; }, { signal });
+    document.addEventListener("mousedown", (e) => {
+      if (!vivo()) return;
+      const t_ = e.target;
+      if (!t_.closest?.(".shp-menu, [data-menu], #shpMenuCtx, #shpFiltroPop, .shp-fbtn")) fecharMenus();
+      if (!comEd.hidden && !t_.closest?.("#shpComEd")) comEd.hidden = true;
+    }, { signal });
+    document.addEventListener("keydown", (e) => {
+      if (!vivo()) return;
+      const emCampo = e.target.closest?.("input, textarea, select, [contenteditable]");
+      if (e.key === "Escape") {
+        const aberto = [menuCtx, filtroPop, comEd].some((el) => !el.hidden) || $$(".shp-menu", alvo).some((m) => !m.hidden);
+        if (aberto) { fecharMenus(); comEd.hidden = true; } else if (!emCampo && temSel()) limparSelecao();
+        return;
+      }
+      if (emCampo || !temSel()) return;
+      const mod = e.ctrlKey || e.metaKey, tecla = e.key.toLowerCase();
+      if (mod && tecla === "b") { e.preventDefault(); executar("negrito"); }
+      else if (mod && tecla === "c" && !String(getSelection?.() ?? "")) { e.preventDefault(); copiarSel(); }
+      else if (e.key === "F2" && e.shiftKey) { e.preventDefault(); executar("comentario"); }
+    }, { signal });
+    window.addEventListener("resize", () => { if (vivo()) { fecharMenus(); esconderComentario(); comEd.hidden = true; } }, { signal });
+    window.addEventListener("hashchange", () => { fecharMenus(); esconderComentario(); comEd.hidden = true; }, { signal });
+    atualizarBarra();
+  }
+
   // ---------------------------------------------------------------- Excel
   async function exportar() {
     try {
@@ -751,6 +1365,15 @@ export async function renderShipment(link, alvo, ctx) {
         return comMud ? [...cel, textoMudancas(resumo.get(r.contrato)).replace(/\n/g, "; ")] : cel;
       });
       const ws = XLSX.utils.aoa_to_sheet([cab, ...linhas], { cellDates: true, dateNF: "dd/mm/yyyy" });
+      // comentários das células vão junto (como comentário do Excel); as cores não (a biblioteca não grava estilo)
+      if (fmts) visiveis.forEach(({ r }, i) => COLS.forEach(([k], j) => {
+        const f = fmts.get(CH(r.contrato, k));
+        if (!f?.comentario) return;
+        const ref = XLSX.utils.encode_cell({ r: i + 1, c: j });
+        ws[ref] ??= { t: "s", v: "" };
+        ws[ref].c = [{ a: f.atualizado_por ?? "Portal", t: f.comentario }];
+        ws[ref].c.hidden = true;
+      }));
       ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: cab.length - 1 } }) };
       ws["!cols"] = [...COLS.map(([k]) => ({ wch: { cliente: 30, qualidade: 50, obs: 30, _check: 40 }[k] ?? 14 })), ...(comMud ? [{ wch: 60 }] : [])];
       const wb = XLSX.utils.book_new();

@@ -2756,3 +2756,47 @@ grant execute on function public.bi_shipment_logistica() to authenticated;
 
 -- Para conferir (como usuário logado com o card Shipment):
 --   select jsonb_object_keys(public.bi_shipment_logistica()->'contratos');
+
+-- =====================================================================
+-- 46. SHIPMENT: FORMATAÇÃO E COMENTÁRIOS (como no Excel)
+-- Na tela Shipment dá para selecionar linhas ou células e pintar o fundo,
+-- mudar a cor da letra, pôr negrito e deixar um comentário na célula, como a
+-- Qualidade fazia na planilha. Vale para todos que veem o card.
+-- Uma linha por contrato e coluna; coluna '' = a linha inteira do contrato
+-- (a cor da célula vale por cima da cor da linha). Linha sem nada = apagada.
+-- fundo e cor: cor em hexadecimal (#ffeb3b); comentário: texto livre.
+-- Pré-requisito: seção 27. Pode rodar de novo à vontade.
+-- =====================================================================
+create table if not exists public.bi_shipment_formato (
+  contrato       text not null,
+  coluna         text not null default '',
+  fundo          text check (fundo is null or fundo ~ '^#[0-9a-fA-F]{6}$'),
+  cor            text check (cor is null or cor ~ '^#[0-9a-fA-F]{6}$'),
+  negrito        boolean not null default false,
+  comentario     text check (comentario is null or length(comentario) <= 2000),
+  atualizado_em  timestamptz not null default now(),
+  atualizado_por text,
+  updated_by     uuid default auth.uid() references public.bi_perfis (id) on delete set null,
+  primary key (contrato, coluna)
+);
+
+-- quem alterou e quando: sempre o usuário logado (mesmo gatilho da seção 27)
+drop trigger if exists bi_shipment_formato_salvo on public.bi_shipment_formato;
+create trigger bi_shipment_formato_salvo before insert or update on public.bi_shipment_formato
+  for each row execute function public.bi_shipment_salvo();
+
+alter table public.bi_shipment_formato enable row level security;
+drop policy if exists bi_shipment_formato_select on public.bi_shipment_formato;
+create policy bi_shipment_formato_select on public.bi_shipment_formato for select to authenticated
+  using (public.bi_ve_painel('portal:shipment'));
+drop policy if exists bi_shipment_formato_insert on public.bi_shipment_formato;
+create policy bi_shipment_formato_insert on public.bi_shipment_formato for insert to authenticated
+  with check (public.bi_ve_painel('portal:shipment'));
+drop policy if exists bi_shipment_formato_update on public.bi_shipment_formato;
+create policy bi_shipment_formato_update on public.bi_shipment_formato for update to authenticated
+  using (public.bi_ve_painel('portal:shipment'))
+  with check (public.bi_ve_painel('portal:shipment'));
+drop policy if exists bi_shipment_formato_delete on public.bi_shipment_formato;
+create policy bi_shipment_formato_delete on public.bi_shipment_formato for delete to authenticated
+  using (public.bi_ve_painel('portal:shipment'));
+revoke all on public.bi_shipment_formato from anon;

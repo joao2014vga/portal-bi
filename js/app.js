@@ -14,7 +14,7 @@ import { ehPainelContratos, renderContratos } from "./contratos.js";
 import { ehPainelCorretores, renderCorretores } from "./corretores.js";
 import { ehPainelEntregas, renderEntregas } from "./entregas.js";
 import { ehPainelCheckup, renderCheckup } from "./checkup.js";
-import { IDIOMA, ligarTraducao } from "./i18n.js";
+import { IDIOMA, ligarTraducao, usarIdioma } from "./i18n.js";
 
 const app = $("#app");
 // arquivos: undefined = ainda não buscou; false = recurso não instalado no banco
@@ -100,6 +100,8 @@ async function rota() {
   const partes = location.hash.slice(2).split("/").filter(Boolean);
   const [secao, sub] = partes;
 
+  // cada página abre no idioma do portal; a tela Shipment pede o português (telaDashboard)
+  usarIdioma();
   try {
     if (!secao) return await telaInicio();
     if (secao === "d" && sub) return await telaDashboard(sub);
@@ -557,6 +559,8 @@ async function telaDashboard(id) {
     return shell(`<div class="vazio">${icon("lock")}<h3>Report unavailable</h3>
       <p>You do not have access to this report, or it has been removed.</p><a class="btn" href="#/">Back to home</a></div>`);
   }
+  // Shipment: tela em português para a Qualidade, mesmo com o portal em inglês
+  if (ehPainelShipment(d.link)) usarIdioma("pt");
   const st = statusAtualizacao(d);
   const demo = d.link.startsWith("demo:");
   const sistema = ehSistema(d);
@@ -570,6 +574,7 @@ async function telaDashboard(id) {
     <div class="visor">
       ${cabProprio ? "" : cabecalho({
         titulo: d.titulo,
+        tituloFixo: ehPainelShipment(d.link),
         data: !aoVivo && d.atualizado_em ? dataBR(d.atualizado_em) : "",
         sub: aoVivo ? "" : `<span class="cab-status cab-status-${st.cls}">${icon("clock")}<span>${esc(st.texto)}</span></span>
           ${d.atualizado_em ? `<span>· ${esc(dataHoraBR(d.atualizado_em))} · ${esc(FREQ_LABEL[d.frequencia])}</span>` : ""}`,

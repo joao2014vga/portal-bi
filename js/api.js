@@ -655,6 +655,44 @@ async function criarApiSupabase() {
       }
       return salvos;
     },
+    // formatação estilo Excel (seção 46): cor de fundo, cor da letra, negrito e comentário por
+    // contrato e coluna (coluna "" = linha inteira). null = tabela ainda não instalada
+    async shipmentFormatos() {
+      const lista = [];
+      for (let de = 0; ; de += 1000) {
+        const { data, error } = await sb.from("bi_shipment_formato")
+          .select("contrato, coluna, fundo, cor, negrito, comentario, atualizado_em, atualizado_por").order("contrato").range(de, de + 999);
+        if (error) {
+          if (/bi_shipment_formato|schema cache|does not exist/i.test(error.message)) return null;
+          throw new Error(erroShipment(error.message));
+        }
+        lista.push(...data);
+        if (data.length < 1000) break;
+      }
+      return lista;
+    },
+    // grava os formatos (registro completo: { contrato, coluna, fundo, cor, negrito, comentario });
+    // registro sem nada (sem cor, sem negrito, sem comentário) é apagado
+    async salvarFormatos(lista) {
+      const vazio = (f) => !f.fundo && !f.cor && !f.negrito && !f.comentario;
+      const gravar = lista.filter((f) => !vazio(f)).map((f) => ({
+        contrato: f.contrato, coluna: f.coluna ?? "", fundo: f.fundo || null, cor: f.cor || null, negrito: !!f.negrito, comentario: f.comentario || null,
+      }));
+      const apagar = new Map();
+      for (const f of lista.filter(vazio)) { if (!apagar.has(f.contrato)) apagar.set(f.contrato, []); apagar.get(f.contrato).push(f.coluna ?? ""); }
+      const salvos = [];
+      if (gravar.length) {
+        const { data, error } = await sb.from("bi_shipment_formato").upsert(gravar, { onConflict: "contrato,coluna" })
+          .select("contrato, coluna, fundo, cor, negrito, comentario, atualizado_em, atualizado_por");
+        if (error) throw new Error(erroShipment(error.message));
+        salvos.push(...(data ?? []));
+      }
+      await Promise.all([...apagar].map(async ([contrato, cols]) => {
+        const { error } = await sb.from("bi_shipment_formato").delete().eq("contrato", contrato).in("coluna", cols);
+        if (error) throw new Error(erroShipment(error.message));
+      }));
+      return salvos;
+    },
 
     // ----------------------------------------------------------- notificações
     // null = recurso ainda não instalado no banco (schema.sql, seção 5)

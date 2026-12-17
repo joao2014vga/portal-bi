@@ -977,8 +977,12 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .shp-tab .num { text-align: right; font-variant-numeric: tabular-nums; }
 .shp-tab tfoot td { position: sticky; bottom: 0; z-index: 1; background: var(--sup-2); font-weight: 600; border-top: 1px solid var(--borda); border-bottom: 0; }
 /* cliente e contrato fixos ao rolar para o lado */
-.shp-tab .shp-c-cliente { position: sticky; left: 0; z-index: 1; width: 190px; min-width: 190px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
-.shp-tab .shp-c-contrato { position: sticky; left: 190px; z-index: 1; font-weight: 600; box-shadow: inset -1px 0 0 var(--borda); }
+.shp-tab .shp-c-_n { position: sticky; left: 0; z-index: 1; width: 36px; min-width: 36px; max-width: 36px; padding: 6px 4px; text-align: center; color: var(--texto-3); font-size: 11px; background: var(--sup-2); box-shadow: inset -1px 0 0 var(--borda); }
+.shp-tab td.shp-n { cursor: e-resize; user-select: none; font-variant-numeric: tabular-nums; }
+.shp-tab td.shp-n:hover { color: var(--texto); background: color-mix(in srgb, var(--info) 10%, var(--sup-2)); }
+.shp-tab td.shp-n.shp-sel { color: #fff; background: var(--info); background-image: none; }
+.shp-tab .shp-c-cliente { position: sticky; left: 36px; z-index: 1; width: 190px; min-width: 190px; max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.shp-tab .shp-c-contrato { position: sticky; left: 226px; z-index: 1; font-weight: 600; box-shadow: inset -1px 0 0 var(--borda); }
 .shp-tab th.shp-c-cliente, .shp-tab th.shp-c-contrato { z-index: 3; }
 .shp-tab tfoot .shp-c-cliente, .shp-tab tfoot .shp-c-contrato { z-index: 2; }
 /* os três campos do time, destacados como na planilha */
@@ -1039,9 +1043,77 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .shp-pop li span { display: block; color: var(--texto-2); font-size: 12px; }
 .shp-pop li.p-atraso span { color: var(--critico); }
 .shp-pop-fonte { margin: 8px 0 0; font-size: 11.5px; color: var(--texto-3); }
+/* estilo Excel: barra de formatação, seleção, comentários e AutoFiltro */
+.shp-barra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-bottom: 1px solid var(--borda); background: var(--sup); }
+.shp-barra [hidden] { display: none !important; }
+.shp-barra-g { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.shp-barra-info { flex: 1; min-width: 180px; font-size: 12px; color: var(--texto-3); }
+.shp-barra .btn.sm { height: 30px; }
+.shp-split { position: relative; display: inline-flex; }
+.shp-split > .btn:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.shp-split > .shp-seta { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; padding: 0 7px; }
+.shp-bb { position: relative; flex-direction: column; justify-content: center; gap: 1px; }
+.shp-ico-a { font-weight: 700; font-family: Georgia, serif; font-size: 14px; line-height: 1; }
+.shp-tira { display: block; width: 100%; min-width: 16px; height: 4px; border-radius: 1px; border: 1px solid rgba(0, 0, 0, .15); }
+.shp-neg { font-weight: 800; font-family: Georgia, serif; font-size: 14px; min-width: 32px; }
+.shp-bb:disabled, .shp-bb[disabled] { opacity: .45; cursor: default; }
+.shp-menu, .shp-flut { background: var(--sup); color: var(--texto); border: 1px solid var(--borda); border-radius: 10px; box-shadow: 0 10px 28px rgba(20, 40, 30, .22); font-size: 12.5px; }
+.shp-menu { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; padding: 8px; width: 214px; }
+.shp-menu[hidden], .shp-flut[hidden] { display: none; }
+.shp-flut { position: fixed; z-index: 1002; padding: 8px; overflow: auto; }
+.shp-cores { display: grid; grid-template-columns: repeat(6, 26px); gap: 5px; margin: 2px 0 6px; }
+.shp-sw { width: 26px; height: 22px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .18); cursor: pointer; padding: 0; }
+.shp-sw:hover, .shp-sw:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+.shp-sw.on { outline: 2px solid var(--texto); outline-offset: 1px; }
+.shp-menu-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; white-space: nowrap; }
+.shp-menu-item:hover, .shp-menu-item:focus-visible { background: var(--sup-2); }
+.shp-menu-item.on { font-weight: 700; color: var(--info); }
+.shp-menu-item kbd { font: inherit; font-size: 11px; color: var(--texto-3); }
+.shp-menu-sep { height: 1px; background: var(--borda); margin: 6px 0; }
+.shp-menu-rot { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--texto-3); margin: 2px 4px 4px; }
+.shp-menu-ctx { min-width: 200px; }
+/* seleção: anel azul e um véu por cima da cor da célula (o véu é imagem: não apaga o fundo pintado) */
+.shp-tab tbody td[data-k] { cursor: cell; }
+.shp-tab tbody td.shp-sel { background-image: linear-gradient(color-mix(in srgb, var(--info) 16%, transparent), color-mix(in srgb, var(--info) 16%, transparent)) !important; }
+.shp-tab tbody td.shp-ativa { outline: 2px solid var(--info); outline-offset: -2px; }
+.shp-tab td.shp-fmt .shp-in { background: color-mix(in srgb, #fff 55%, transparent); color: inherit; font-weight: inherit; }
+.shp-tab td.shp-fmt .shp-sub, .shp-tab td.shp-fmt .shp-nav { color: inherit; }
+/* comentário: triângulo vermelho no canto, como no Excel (as colunas fixas já são "sticky") */
+.shp-tab td.shp-com:not(.shp-c-cliente):not(.shp-c-contrato) { position: relative; }
+.shp-tab td.shp-com::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 8px 8px 0; border-color: transparent #d00000 transparent transparent; pointer-events: none; }
+.shp-com-box { width: 280px; background: #fffbe6; color: #3a3120; border-color: #e8d78a; pointer-events: none; white-space: normal; }
+.shp-com-box b { font-weight: 700; }
+.shp-com-box small { color: #8a7a4a; }
+.shp-com-box p { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.45; }
+.shp-com-ed { width: 300px; display: grid; gap: 6px; }
+.shp-ce-tit { font-size: 12px; color: var(--texto-2); }
+.shp-com-ed textarea { width: 100%; resize: vertical; min-height: 80px; padding: 6px 8px; font: inherit; color: var(--texto); background: var(--sup); border: 1px solid var(--borda); border-radius: 6px; }
+.shp-com-ed textarea:focus { outline: none; border-color: var(--brand); }
+.shp-ce-quem { font-size: 11.5px; color: var(--texto-3); }
+.shp-ce-acoes, .shp-fp-acoes { display: flex; gap: 6px; align-items: center; }
+.shp-ce-acoes > span, .shp-fp-acoes > span { flex: 1; }
+/* AutoFiltro: botão no cabeçalho e a janelinha com os valores */
+.shp-th-w { display: inline-flex; align-items: center; gap: 4px; }
+.shp-fbtn { border: 1px solid var(--borda); background: var(--sup); color: var(--texto-3); border-radius: 4px; height: 18px; min-width: 18px; padding: 0 3px; font-size: 10px; line-height: 1; cursor: pointer; text-transform: none; }
+.shp-fbtn:hover, .shp-fbtn:focus-visible { color: var(--texto); border-color: var(--texto-3); }
+.shp-fbtn.on { color: #fff; background: var(--info); border-color: var(--info); }
+.shp-filtro-pop { width: 300px; display: flex; flex-direction: column; overflow-x: hidden; }
+.shp-fp-acoes .btn.sm { padding: 0 10px; min-width: 0; }
+.shp-fp-tit { font-weight: 700; font-size: 12px; margin: 2px 4px 6px; }
+.shp-fp-busca { height: 30px; padding: 0 8px; font: inherit; color: var(--texto); background: var(--sup); border: 1px solid var(--borda); border-radius: 6px; margin-bottom: 6px; }
+.shp-fp-lista { flex: 1 1 auto; min-height: 60px; max-height: 240px; overflow: auto; border: 1px solid var(--borda); border-radius: 6px; padding: 4px; margin-bottom: 8px; }
+.shp-fp-lista label { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 4px; cursor: pointer; }
+.shp-fp-lista label[hidden] { display: none; }
+.shp-fp-lista label:hover { background: var(--sup-2); }
+.shp-fp-lista label span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shp-fp-lista label b { font-weight: 400; font-size: 11px; color: var(--texto-3); }
+.shp-fp-todos { border-bottom: 1px solid var(--borda); border-radius: 0 !important; margin-bottom: 2px; }
+.shp-fp-mini { grid-column: 1 / -1; border: 1px dashed var(--borda); background: none; color: inherit; font: inherit; font-size: 11.5px; border-radius: 4px; padding: 3px 6px; cursor: pointer; }
+.shp-fp-mini.on { border-style: solid; border-color: var(--texto); font-weight: 700; }
+.shp-fp-msg { color: var(--critico); font-size: 12px; margin: -4px 0 6px; }
 @media (max-width: 900px) {
   .shp-tab .shp-c-cliente { position: static; width: auto; min-width: 0; }
-  .shp-tab .shp-c-contrato { left: 0; }
+  .shp-tab .shp-c-contrato { left: 36px; }
   .shp-rolagem { max-height: none; }
 }
 
