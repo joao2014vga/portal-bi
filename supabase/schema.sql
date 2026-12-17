@@ -2864,7 +2864,8 @@ revoke all on function public.bi_shipment_marca_data() from public, anon, authen
 -- bi_sales_delivery (card portal:sales-delivery) devolve, do último sync do Digisul (fonte 'api'):
 --   mk 'Exportação'  expsales + comercial + cert_vendas + logística, com saldo a embarcar;
 --   mk 'Interno'     intsales + vendas_internas, com saldo a entregar;
---   mk 'Compra'      purchases com saldo a receber (a_entregar >= 1) — SÓ para quem também tem
+--   mk 'Compra'      purchases com saldo a receber (a_entregar >= 5: abaixo disso o Digisul/Power BI
+--                    já considera entregue) — SÓ para quem também tem
 --                    o card do Dashboard Purchases (portal:position-purchasing): as compras são
 --                    confidenciais e nem todo mundo das vendas as vê. `compras` diz se vieram.
 -- Pode rodar de novo.
@@ -2881,7 +2882,7 @@ ce as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_
 lo as (select r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='logistica'),
 i as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='intsales' and (r->>'a_entregar')::numeric >= 1 and coalesce((r->>'entregue')::numeric,0) < coalesce((r->>'sacas_ctr')::numeric,0) - 1),
 vi as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='vendas_internas'),
-pu as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, okc where okc.v and fonte='api' and tipo='purchases' and (r->>'a_entregar')::numeric >= 1),
+pu as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, okc where okc.v and fonte='api' and tipo='purchases' and (r->>'a_entregar')::numeric >= 5),
 cr as (select max(created_at) quando, (max(created_at) at time zone 'America/Sao_Paulo')::date hoje from bi_position_cargas where fonte='api'),
 u as (
  select jsonb_strip_nulls(jsonb_build_object('mk','Exportação','c',e.r->>'contrato','emb',e.r->>'embarque','ref',coalesce(co.r->>'referencia', ce.r->>'referencia'),
