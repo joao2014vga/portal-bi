@@ -916,7 +916,7 @@ const PT = {
   "Digisul data is not available": "Dados do Digisul indisponíveis", "Try again": "Tentar de novo", "Digisul data as of": "Dados do Digisul de",
   "· updated daily at 6:00, or now with Refresh · Order, Notes and Warehouse are saved for everyone as you type":
     "· atualizado todo dia às 6h, ou agora pelo Atualizar · Guia, Obs e Local são salvos para todos enquanto você digita",
-  "Bring Order, Notes and Warehouse from the Shipment spreadsheet (.xlsx)": "Trazer Guia, Obs e Local da planilha Shipment (.xlsx)",
+  "Bring Order, Notes, Warehouse, colours and comments from the Shipment spreadsheet (.xlsx)": "Trazer Guia, Obs, Local, cores e comentários da planilha Shipment (.xlsx, a aba que estava aberta ao salvar)",
 
   // ---------------------------------------------------------------- buyer bids (base comprador)
   "Buyer Bids": "Base Compradores", "Diffs offered by buyers by quality and screen cleaning, who pays best, and the deals closed.":

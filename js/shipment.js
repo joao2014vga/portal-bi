@@ -504,7 +504,7 @@ export async function renderShipment(link, alvo, ctx) {
         <div class="pos-data">${icon("clock")}<span>Digisul data as of <strong>${esc(em)}</strong></span><span class="muted">· updated daily at 6:00, or now with Refresh · Order, Notes and Warehouse are saved for everyone as you type</span>${
           mud?.inicio ? `<span class="muted"> · ${esc(t("Digisul changes recorded since {d}", { d: diaMes(mud.inicio) }))}</span>` : ""}</div>
         <div class="pos-acoes">
-          <button class="btn" id="shpImportar" title="Bring Order, Notes and Warehouse from the Shipment spreadsheet (.xlsx)">${icon("upload")}<span>Import spreadsheet</span></button>
+          <button class="btn" id="shpImportar" title="Bring Order, Notes, Warehouse, colours and comments from the Shipment spreadsheet (.xlsx)">${icon("upload")}<span>Import spreadsheet</span></button>
           <button class="btn" id="shpExportar" title="Download what is on screen as an Excel file">${icon("download")}<span>Excel</span></button>
           <button class="btn" id="shpAtualizar" title="Fetch the latest data from Digisul now (updates it for everyone)">${icon("refresh")}<span>Refresh</span></button>
           <input type="file" id="shpArquivo" accept=".xlsx,.xlsm,.xls" hidden>
@@ -1384,15 +1384,22 @@ export async function renderShipment(link, alvo, ctx) {
 
   // Importa GUIA / OBS / LOCAL da planilha antiga (procura a linha com "Contrato" e "GUIA")
   async function importar(file) {
-    let lidas;
+    let lida;
     try {
       const XLSX = await carregarXlsx();
-      const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellFormula: false, cellHTML: false, cellStyles: false });
-      lidas = lerPlanilha(XLSX, wb);
+      // cellStyles: as cores de preenchimento vêm junto (a cor do tema já sai em RGB)
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellFormula: false, cellHTML: false, cellStyles: true });
+      lida = lerPlanilha(XLSX, wb);
     } catch (e) { toast(e.message, "erro"); return; }
+    const lidas = lida.linhas;
     // só os campos que a planilha tem (sem a coluna OBS ou LOCAL, o salvo fica como está)
     const mudam = lidas.filter((l) => ["guia", "obs", "local"].some((f) => f in l && (l[f] ?? null) !== (edicoes.get(l.contrato)?.[f] ?? null)));
-    if (!mudam.length) { toast(t("Nothing to import: the spreadsheet matches what is saved.")); return; }
+    // cores e comentários: a planilha manda no que ela tem; o resto do formato salvo fica
+    const fmtMudam = !fmts ? [] : lida.formatos.map((f) => {
+      const atual = fmts.get(CH(f.contrato, f.coluna)) ?? {};
+      return { contrato: f.contrato, coluna: f.coluna, fundo: f.fundo ?? atual.fundo ?? null, cor: atual.cor ?? null, negrito: !!atual.negrito, comentario: f.comentario ?? atual.comentario ?? null };
+    }).filter((f) => { const a = fmts.get(CH(f.contrato, f.coluna)) ?? {}; return (a.fundo ?? null) !== f.fundo || (a.comentario ?? null) !== f.comentario; });
+    if (!mudam.length && !fmtMudam.length) { toast(t("Nothing to import: the spreadsheet matches what is saved.")); return; }
     const naTela = new Set(dados.exportacao.map((r) => r.contrato));
     const fora = mudam.filter((l) => !naTela.has(l.contrato)).length;
     const temObs = "obs" in lidas[0], temLocal = "local" in lidas[0];
@@ -1400,9 +1407,15 @@ export async function renderShipment(link, alvo, ctx) {
       : temObs ? "{n} contracts will get the Order and Notes from the spreadsheet, replacing what is saved for them. The spreadsheet has no Warehouse column: it stays as saved."
         : temLocal ? "{n} contracts will get the Order and Warehouse from the spreadsheet, replacing what is saved for them. The spreadsheet has no Notes column: they stay as saved."
           : "{n} contracts will get the Order from the spreadsheet, replacing what is saved for them. The spreadsheet has no Notes or Warehouse column: they stay as saved.";
+    const nLinhas = fmtMudam.filter((f) => f.coluna === "" && f.fundo).length, nCel = fmtMudam.filter((f) => f.coluna !== "" && f.fundo).length;
+    const nCom = fmtMudam.filter((f) => f.comentario).length;
+    const cores = [nLinhas && `${fmtN(nLinhas)} ${nLinhas === 1 ? "linha pintada" : "linhas pintadas"}`, nCel && `${fmtN(nCel)} ${nCel === 1 ? "célula pintada" : "células pintadas"}`,
+      nCom && `${fmtN(nCom)} ${nCom === 1 ? "comentário" : "comentários"}`].filter(Boolean).join(", ");
     const ok = await confirmar(t("Import spreadsheet"),
-      esc(t(aviso, { n: fmtN(mudam.length) }))
-        + (fora ? `<br><span class="muted">${esc(t("{n} of them are not in the list to ship (already shipped or renamed in Digisul).", { n: fmtN(fora) }))}</span>` : ""),
+      `<span data-sem-traducao>Aba <b>${esc(lida.aba)}</b>.</span><br>`
+        + (mudam.length ? esc(t(aviso, { n: fmtN(mudam.length) })) : "")
+        + (fora ? `<br><span class="muted">${esc(t("{n} of them are not in the list to ship (already shipped or renamed in Digisul).", { n: fmtN(fora) }))}</span>` : "")
+        + (cores ? `<br><span data-sem-traducao>Cores e comentários da planilha: ${esc(cores)}.</span>` : ""),
       t("Import"));
     if (!ok) return;
     try {
@@ -1410,7 +1423,11 @@ export async function renderShipment(link, alvo, ctx) {
         const salvos = await api.salvarShipment(mudam.slice(i, i + 200));
         for (const s of salvos ?? []) edicoes.set(s.contrato, s);
       }
-      toast(t("{n} contracts imported.", { n: fmtN(mudam.length) }));
+      for (let i = 0; i < fmtMudam.length; i += 200) {
+        const salvos = await api.salvarFormatos(fmtMudam.slice(i, i + 200));
+        for (const s of salvos ?? []) fmts.set(CH(s.contrato, s.coluna), s);
+      }
+      toast(mudam.length ? t("{n} contracts imported.", { n: fmtN(mudam.length) }) : `Cores e comentários importados: ${cores}.`);
       erroEdicao = null;
       desenhar();
     } catch (e) { toast(e.message, "erro"); }
@@ -1425,27 +1442,78 @@ const somarDias = (iso, n) => new Date(Date.parse(iso + "T12:00:00Z") + n * 864e
 const COL_OBS = ["OBS", "OBSERVACAO", "OBSERVACOES", "NOTES"];
 const COL_LOCAL = ["LOCAL", "ARMAZEM", "WAREHOUSE"];
 
-// linhas { contrato, guia, obs?, local? } da primeira aba que tiver as colunas Contrato e GUIA;
-// obs e local só entram se a planilha tiver a coluna (sem ela, o que está salvo não muda)
+// cabeçalho da planilha → coluna da tela (para as cores e os comentários de cada célula)
+const COL_PLANILHA = {
+  CLIENTE: "cliente", CONTRATO: "contrato", REFERENCIA: "referencia", SACAS: "sacas", PESO: "peso", PADRAO: "padrao", PENEIRA: "peneira",
+  GUIA: "guia", OBS: "obs", OBSERVACAO: "obs", OBSERVACOES: "obs", LOCAL: "local_ed", ARMAZEM: "local_ed",
+  "PREV CARGA": "prev_carga", EMBARQUE: "embarque", SAFRAS: "safras", "LOCAL DE ESTUFAGEM": "local", CERTIFICADO: "certificador",
+  DIFERENCIAL: "diferencial", "STATUS AMOSTRA": "status_amostra", "ENVIO AMOSTRA": "envio_amostra", QUALIDADE: "qualidade", OIC: "oic",
+  "DEAD CAFE": "dead_cafe", DESTINO: "destino", BOOKING: "booking", ARMADOR: "armador", NAVIO: "navio", EMISSAO: "emissao", CONTAINERS: "containers",
+};
+// colunas do "bloco" da linha: pintadas da mesma cor = a linha inteira está pintada
+const BLOCO_LINHA = ["cliente", "contrato", "referencia", "sacas", "peso", "padrao", "peneira", "guia", "obs", "local_ed"];
+
+// cor de preenchimento da célula (#rrggbb), sem branco e sem padrão que não seja sólido
+function corCelula(cel) {
+  const s = cel?.s;
+  if (!s || s.patternType !== "solid") return null;
+  const rgb = String(s.fgColor?.rgb ?? "").slice(-6).toLowerCase();
+  return /^[0-9a-f]{6}$/.test(rgb) && rgb !== "ffffff" ? `#${rgb}` : null;
+}
+const textoComentario = (cel) => (cel?.c ?? []).map((x) => String(x.t ?? "").trim()).filter(Boolean).join("\n").slice(0, 2000) || null;
+
+// Aba a importar: a que estava aberta quando a planilha foi salva; senão a última aba
+// visível "EXP…"; senão qualquer aba visível (as escondidas são as cópias antigas)
+function abasCandidatas(wb) {
+  const info = wb.Workbook?.Sheets ?? [];
+  const visivel = (nome) => !(info.find((s) => s.name === nome)?.Hidden);
+  const ativa = wb.SheetNames[wb.Workbook?.WBView?.[0]?.activeTab ?? wb.Workbook?.Views?.[0]?.activeTab ?? -1];
+  const vis = wb.SheetNames.filter(visivel);
+  return [...new Set([ativa, ...vis.filter((n) => /^EXP/i.test(n.trim())).reverse(), ...vis.reverse(), ...wb.SheetNames].filter(Boolean))];
+}
+
+// { aba, linhas: [{ contrato, guia, obs?, local? }], formatos: [{ contrato, coluna, fundo, comentario }] }
+// obs e local só entram se a planilha tiver a coluna (sem ela, o que está salvo não muda).
+// formatos: cor de preenchimento (linha inteira ou célula) e comentários das células.
 export function lerPlanilha(XLSX, wb) {
-  for (const nome of wb.SheetNames) {
-    const g = XLSX.utils.sheet_to_json(wb.Sheets[nome], { header: 1, raw: true, defval: null });
+  for (const nome of abasCandidatas(wb)) {
+    const ws = wb.Sheets[nome];
+    if (!ws?.["!ref"]) continue;
+    const ini = XLSX.utils.decode_range(ws["!ref"]).s;
+    const g = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true });
     for (let i = 0; i < Math.min(g.length, 15); i++) {
       const cab = (g[i] ?? []).map(norm);
       const coluna = (nomes) => nomes.map((n) => cab.indexOf(n)).find((x) => x >= 0) ?? -1;
       const c = { contrato: cab.indexOf("CONTRATO"), guia: cab.indexOf("GUIA"), obs: coluna(COL_OBS), local: coluna(COL_LOCAL) };
       if (c.contrato < 0 || c.guia < 0) continue;
+      const mapa = []; // [índice da coluna na planilha, coluna da tela]
+      cab.forEach((h, j) => { const k = COL_PLANILHA[h]; if (k && !mapa.some(([, x]) => x === k)) mapa.push([j, k]); });
       const txt = (v) => { const s = v == null ? "" : String(v).trim().replace(/\s+/g, " "); return s || null; };
-      const out = new Map();
-      for (const l of g.slice(i + 1)) {
-        const contrato = txt(l?.[c.contrato]);
-        if (!contrato || !/^[A-Z]{2,5}-\d/i.test(contrato)) continue;
-        const linha = { contrato: contrato.toUpperCase(), guia: txt(l[c.guia])?.toUpperCase() ?? null };
+      const out = new Map(), formatos = new Map();
+      g.slice(i + 1).forEach((l, n) => {
+        const contrato = txt(l?.[c.contrato])?.toUpperCase();
+        if (!contrato || !/^[A-Z]{2,5}-\d/i.test(contrato)) return;
+        const linha = { contrato, guia: txt(l[c.guia])?.toUpperCase() ?? null };
         if (c.obs >= 0) linha.obs = txt(l[c.obs]);
         if (c.local >= 0) linha.local = txt(l[c.local]);
-        out.set(linha.contrato, linha);
-      }
-      if (out.size) return [...out.values()];
+        out.set(contrato, linha);
+        // cores e comentários da linha
+        const r = ini.r + i + 1 + n;
+        const celula = (j) => ws[XLSX.utils.encode_cell({ r, c: ini.c + j })];
+        const cores = new Map(mapa.map(([j, k]) => [k, corCelula(celula(j))]));
+        const bloco = BLOCO_LINHA.filter((k) => cores.has(k));
+        const conta = new Map();
+        for (const k of bloco) if (cores.get(k)) conta.set(cores.get(k), (conta.get(cores.get(k)) ?? 0) + 1);
+        const [corLinha, qtd] = [...conta].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+        const daLinha = corLinha && qtd >= Math.ceil(bloco.length * 0.7) ? corLinha : null;
+        if (daLinha) formatos.set(CH(contrato), { contrato, coluna: "", fundo: daLinha, comentario: null });
+        for (const [j, k] of mapa) {
+          const fundo = cores.get(k) && cores.get(k) !== daLinha ? cores.get(k) : null;
+          const comentario = textoComentario(celula(j));
+          if (fundo || comentario) formatos.set(CH(contrato, k), { contrato, coluna: k, fundo, comentario });
+        }
+      });
+      if (out.size) return { aba: nome, linhas: [...out.values()], formatos: [...formatos.values()] };
     }
   }
   throw new Error(t("No sheet with the Contrato and GUIA columns was found in this file."));
