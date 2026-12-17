@@ -2858,3 +2858,72 @@ create trigger bi_shipment_marca_data after insert on public.bi_shipment_mudanca
   when (new.campo in ('embarque', 'prev_carga') and new.de is not null)
   execute function public.bi_shipment_marca_data();
 revoke all on function public.bi_shipment_marca_data() from public, anon, authenticated;
+
+-- =====================================================================
+-- 48. EXPORT & DOMESTIC SALES: COMPRAS NA MESMA TABELA
+-- bi_sales_delivery (card portal:sales-delivery) devolve, do último sync do Digisul (fonte 'api'):
+--   mk 'Exportação'  expsales + comercial + cert_vendas + logística, com saldo a embarcar;
+--   mk 'Interno'     intsales + vendas_internas, com saldo a entregar;
+--   mk 'Compra'      purchases com saldo a receber (a_entregar >= 1) — SÓ para quem também tem
+--                    o card do Dashboard Purchases (portal:position-purchasing): as compras são
+--                    confidenciais e nem todo mundo das vendas as vê. `compras` diz se vieram.
+-- Pode rodar de novo.
+-- =====================================================================
+create or replace function public.bi_sales_delivery()
+returns jsonb
+language sql stable security definer set search_path = public
+as $function$
+with ok as (select public.bi_ve_painel('portal:sales-delivery') v),
+okc as (select (select v from ok) and public.bi_ve_painel('portal:position-purchasing') v),
+e as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='expsales'),
+co as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='comercial'),
+ce as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='cert_vendas'),
+lo as (select r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='logistica'),
+i as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='intsales' and (r->>'a_entregar')::numeric >= 1 and coalesce((r->>'entregue')::numeric,0) < coalesce((r->>'sacas_ctr')::numeric,0) - 1),
+vi as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='vendas_internas'),
+pu as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, okc where okc.v and fonte='api' and tipo='purchases' and (r->>'a_entregar')::numeric >= 1),
+cr as (select max(created_at) quando, (max(created_at) at time zone 'America/Sao_Paulo')::date hoje from bi_position_cargas where fonte='api'),
+u as (
+ select jsonb_strip_nulls(jsonb_build_object('mk','Exportação','c',e.r->>'contrato','emb',e.r->>'embarque','ref',coalesce(co.r->>'referencia', ce.r->>'referencia'),
+  'em',left(coalesce(co.r->>'emissao', ce.r->>'emissao'),10),
+  'cli',e.r->>'importador','fin',coalesce(co.r->>'alertas', ce.r->>'alertas'),'pd',e.r->>'padrao','pn',e.r->>'peneira','q',co.r->>'qualidade','cert',e.r->>'certificacao',
+  'inc',e.r->>'incoterm','sc',(e.r->>'saldo')::numeric,'tot',(e.r->>'sacas')::numeric,'pc',nullif(e.r->>'prev_carga',''),
+  'st',e.r->>'status_fix','op',e.r->>'fixador','bo',e.r->>'bolsa','fm',e.r->>'fixar_mes',
+  'lt',(e.r->>'lotes')::numeric,'lf',(e.r->>'lotes_fixados')::numeric,'la',(e.r->>'lotes_a_fixar')::numeric,
+  'pny',nullif(greatest((co.r->>'vlr_fixado')::numeric,0),0),'dif',(e.r->>'diferencial')::numeric,'pf',case when (e.r->>'vlr_final')::numeric > 1 then (e.r->>'vlr_final')::numeric end,
+  'un',lower(e.r->>'unidade'),'df',ce.r->>'data_fix','sf',e.r->>'safra',
+  'sit', case when l.bl is not null then 'Já embarcado (falta baixar)' when e.r->>'embarque' < to_char((select hoje from cr),'YYYY-MM-01') then 'Atrasado' when l.c is not null then 'Programado na logística' else 'A embarcar' end,
+  'nav',l.navio,'etd',l.etd,'bl',l.bl,'log',l.log)) o
+ from e left join co on co.c = e.r->>'contrato' left join ce on ce.c = e.r->>'contrato'
+ left join lateral (select lo.c, string_agg(distinct nullif(lo.r->>'navio',''),', ') navio, min(nullif(lo.r->>'etd','')) etd,
+   string_agg(distinct coalesce(nullif(lo.r->>'bl',''), case when coalesce(lo.r->>'data_bl','')<>'' then 'BL '||(lo.r->>'data_bl') end),', ') bl,
+   jsonb_agg(jsonb_strip_nulls(jsonb_build_object('navio',nullif(lo.r->>'navio',''),'booking',nullif(lo.r->>'booking',''),'terminal',nullif(lo.r->>'terminal',''),
+     'estufagem',nullif(lo.r->>'estufagem',''),'prev_carga',nullif(lo.r->>'prev_carga',''),'dead_cafe',nullif(lo.r->>'dead_cafe',''),
+     'etd',nullif(lo.r->>'etd',''),'eta',nullif(lo.r->>'eta',''),'vazio',nullif(lo.r->>'vazio',''),'cheio',nullif(lo.r->>'cheio',''),
+     'nfs',nullif((lo.r->>'nfs')::numeric,0),'due',nullif(lo.r->>'due',''),'bl',nullif(lo.r->>'bl',''),'data_bl',nullif(lo.r->>'data_bl',''),
+     'containers',(lo.r->>'containers')::numeric,'tipo_container',nullif(lo.r->>'tipo_container',''),'sacas',(lo.r->>'sacas')::numeric))
+     order by lo.r->>'etd', lo.r->>'booking') log
+   from lo where lo.c = e.r->>'contrato' group by lo.c) l on true
+ union all
+ select jsonb_strip_nulls(jsonb_build_object('mk','Interno','c',i.r->>'contrato','emb',i.r->>'prev_embarque','em',left(coalesce(i.r->>'emissao', vi.r->>'emissao'),10),'cli',i.r->>'cliente','pd',i.r->>'padrao','pn',i.r->>'peneira',
+  'inc',i.r->>'modalidade','sc',(i.r->>'a_entregar')::numeric,'tot',(i.r->>'sacas_ctr')::numeric,'ent',(i.r->>'entregue')::numeric,
+  'st',coalesce(i.r->>'status_fix', case when (i.r->>'preco')::numeric > 1 then 'Preço fixo' end),'op',i.r->>'fixador','bo',coalesce(i.r->>'bolsa', vi.r->>'bolsa'),'fm',i.r->>'fixar_mes',
+  'lt',(i.r->>'lotes')::numeric,'lf',(i.r->>'lotes_fixados')::numeric,'la',(i.r->>'lotes_a_fixar')::numeric,
+  'dif',(vi.r->>'diferencial')::numeric,'pf',case when (i.r->>'preco')::numeric > 1 then (i.r->>'preco')::numeric end,'un','R$/saca','sf',i.r->>'safra',
+  'sit', case when i.r->>'prev_embarque' < (select hoje from cr)::text then 'Atrasado' else 'A entregar' end))
+ from i left join vi on vi.c = i.r->>'contrato'
+ union all
+ select jsonb_strip_nulls(jsonb_build_object('mk','Compra','c',pu.r->>'contrato','emb',pu.r->>'prev_entrega','em',left(pu.r->>'emissao',10),'cli',pu.r->>'fornecedor',
+  'pd',pu.r->>'padrao','pn',pu.r->>'peneira','q',pu.r->>'bebida','cert',pu.r->>'certificador','inc',pu.r->>'modalidade',
+  'sc',(pu.r->>'a_entregar')::numeric,'tot',(pu.r->>'sacas')::numeric,
+  'st',coalesce(pu.r->>'status_fix', case when (pu.r->>'preco')::numeric > 1 then 'Preço fixo' end),'op',pu.r->>'fixador','bo',pu.r->>'bolsa','fm',pu.r->>'mes_bolsa',
+  'lt',(pu.r->>'lotes')::numeric,'lf',(pu.r->>'lotes_fixados')::numeric,'la',(pu.r->>'lotes_a_fixar')::numeric,
+  'dif',(pu.r->>'diferencial')::numeric,'pf',case when (pu.r->>'preco')::numeric > 1 then (pu.r->>'preco')::numeric end,'un','R$/saca','sf',pu.r->>'safra',
+  'sit', case when pu.r->>'prev_entrega' < (select hoje from cr)::text then 'Atrasado' else 'A receber' end))
+ from pu)
+select case when (select v from ok) then jsonb_build_object(
+  'carga', (select to_char(quando at time zone 'America/Sao_Paulo','DD/MM/YYYY HH24:MI') from cr),
+  'hoje', (select hoje from cr),
+  'compras', (select v from okc),
+  'linhas', coalesce((select jsonb_agg(o) from u), '[]'::jsonb)) end;
+$function$;

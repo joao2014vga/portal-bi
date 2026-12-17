@@ -716,7 +716,8 @@ async function criarApiSupabase() {
     pararNotificacoes() { sb.removeAllChannels(); },
 
     // ----------------------------------------------------------- Export & Domestic Sales (portal:sales-delivery)
-    // vendas de exportação e internas a entregar, do último sync do Digisul; null = sem acesso ao card
+    // vendas de exportação e internas a entregar (e as compras a receber, para quem tem o Dashboard
+    // Purchases), do último sync do Digisul; null = sem acesso ao card
     async vendasAEntregar() {
       const { data, error } = await sb.rpc("bi_sales_delivery");
       if (error) throw new Error(error.message);

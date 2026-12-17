@@ -1,9 +1,12 @@
 // Export & Domestic Sales: página nativa do portal (card portal:sales-delivery).
 //
-// Tudo o que falta entregar das vendas, exportação e mercado interno, contrato a contrato:
-//   - dados: função bi_sales_delivery (Supabase), montada do último sync do Digisul (fonte 'api'):
-//     expsales + comercial + cert_vendas + logística (exportação) e intsales + vendas_internas (interno);
-//     a função só devolve para quem tem o card;
+// Tudo o que falta entregar das vendas, exportação e mercado interno, contrato a contrato — e,
+// para quem também tem o Dashboard Purchases, as compras que faltam receber (mercado "Purchase"):
+//   - dados: função bi_sales_delivery (Supabase, seção 48), montada do último sync do Digisul (fonte 'api'):
+//     expsales + comercial + cert_vendas + logística (exportação), intsales + vendas_internas (interno)
+//     e purchases (compras); a função só devolve para quem tem o card, e as compras só com o outro card;
+//   - totais da tabela (sacas, % fixado, lotes) são das vendas; as compras aparecem na etiqueta do mês
+//     com as sacas a receber e o saldo (compra − venda). Filtrando só compras, os totais viram das compras;
 //   - corretores: /api/corretores do brascof-api (Dashboard Brokers). Só aparecem para quem tem
 //     o card do Dashboard Brokers; para os demais a coluna e o filtro de corretor não existem;
 //   - cliente final agrupado com a mesma regra do Dashboard Sales (que segue o Power BI).
@@ -75,6 +78,10 @@ const CSS = `
   .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); color: var(--texto-2, #5a7a69); }
   .pill.exp { color: var(--azul); border-color: #cfe0f5; background: var(--azul-bg); }
   .pill.dom { color: var(--alerta); border-color: #f2dcb3; background: var(--alerta-bg); }
+  .pill.cmp { color: #6a3fa0; border-color: #ddcff0; background: #f4eefb; }
+  .g-net { font-size: 12px; font-weight: 700; color: var(--ok); }
+  .g-net.neg { color: var(--erro); }
+  .g-cmp { font-size: 11.5px; color: #6a3fa0; font-weight: 600; }
   .g-fix { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--texto-2, #5a7a69); font-weight: 600; }
   #contratos tr.item td:first-child { padding-left: 34px; }
   thead th { position: sticky; top: 0; z-index: 2; background: var(--verde); color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; }
@@ -138,10 +145,10 @@ const CSS = `
 // balão em português: termo em inglês da tela → [termo em português, explicação]
 const DICAS = {
   // colunas, filtros e indicadores
-  "Shipment": ["Embarque", "Exportação: mês de embarque do contrato. Mercado interno: data prevista de entrega, dentro do mês."],
-  "Shipment month": ["Mês de embarque", "Exportação: mês de embarque. Mercado interno: mês da data prevista de entrega."],
-  "Month": ["Mês", "Mês de embarque (exportação) ou de entrega (mercado interno)."],
-  "Market": ["Mercado", "Exportação ou mercado interno."],
+  "Shipment": ["Embarque", "Exportação: mês de embarque do contrato. Mercado interno e compras: data prevista de entrega, dentro do mês."],
+  "Shipment month": ["Mês de embarque", "Exportação: mês de embarque. Mercado interno e compras: mês da data prevista de entrega."],
+  "Month": ["Mês", "Mês de embarque (exportação) ou de entrega (mercado interno e compras)."],
+  "Market": ["Mercado", "Exportação, mercado interno ou compra (para quem vê o Dashboard Purchases)."],
   "Contract": ["Contrato", "Número do contrato de venda no Digisul."],
   "Contracts": ["Contratos", "Quantidade de contratos de venda com saldo a entregar."],
   "Issue date": ["Emissão", "Data de emissão do contrato."],
@@ -169,7 +176,17 @@ const DICAS = {
   "Incoterm / Mode": ["Incoterm / Modalidade", "Exportação: incoterm (FOB…). Mercado interno: modalidade (Normal ou Futuro)."],
   "Certification": ["Certificação", "Certificações do contrato (EUDR, C.A.F.E. Practices…)."],
   "Quality": ["Qualidade", "Descrição da qualidade do contrato."],
-  "Broker": ["Corretor", "Corretor da venda no Digisul. Só aparece para quem tem acesso ao Dashboard Brokers."],
+  "Broker": ["Corretor", "Corretor do contrato no Digisul. Só aparece para quem tem acesso ao Dashboard Brokers."],
+  "Client / Supplier": ["Cliente / Fornecedor", "Vendas: quem compra da Brascof (importador ou cliente). Compras: o fornecedor."],
+  "Purchase": ["Compra", "Compra com saldo a receber. Só aparece para quem tem acesso ao Dashboard Purchases."],
+  "Purchases": ["Compras", "Contratos de compra com saldo a receber."],
+  "To receive": ["A receber", "Compra dentro do prazo de entrega."],
+  "Bags to receive": ["Sacas a receber", "Saldo a receber das compras, em sacas de 60 kg."],
+  "Purchase bags": ["Sacas compra", "Sacas a receber das compras."],
+  "Net": ["Saldo", "Compras a receber menos vendas a entregar. Positivo: comprado (sobra café); negativo: vendido (falta café)."],
+  "Net (buy − sell)": ["Saldo (compra − venda)", "Compras a receber menos vendas a entregar. Positivo: comprado (sobra café); negativo: vendido (falta café)."],
+  "Avg diff purchase": ["Diferencial médio compras", "Média ponderada pelas sacas."],
+  "Sales bags": ["Sacas venda", "Exportação + mercado interno."],
   "Fixed": ["Fixado", "Preço totalmente fixado na bolsa. Nos totais, inclui as vendas internas de preço fixo."],
   "Unfixed": ["A fixar", "Nenhum lote fixado ainda."],
   "Avg diff": ["Diferencial médio", "Média ponderada pelas sacas. Número grande: exportação; embaixo: mercado interno."],
@@ -216,8 +233,8 @@ const DICAS = {
 };
 
 // textos que vêm do Digisul em português → inglês do portal
-const T_MK = { "Exportação": "Export", "Interno": "Domestic" };
-const T_SIT = { "Atrasado": "Late", "Já embarcado (falta baixar)": "Shipped (not closed yet)", "Programado na logística": "Scheduled (logistics)", "A embarcar": "To ship", "A entregar": "To deliver" };
+const T_MK = { "Exportação": "Export", "Interno": "Domestic", "Compra": "Purchase" };
+const T_SIT = { "Atrasado": "Late", "Já embarcado (falta baixar)": "Shipped (not closed yet)", "Programado na logística": "Scheduled (logistics)", "A embarcar": "To ship", "A entregar": "To deliver", "A receber": "To receive" };
 const T_OP = { "Exportador": "Exporter", "Importador": "Importer", "Vendedor": "Seller", "Comprador": "Buyer" };
 const T_BO = { "LONDRES": "London" };
 const T_INC = { "Futuro": "Forward" };
@@ -242,6 +259,7 @@ const REGRAS_CLIENTE = [
 ];
 const regraCliente = (c) => { for (const [teste, nome] of REGRAS_CLIENTE) if (typeof teste === "function" ? teste(c) : teste.some((t) => c.includes(t))) return nome; return null; };
 function clienteFinal(r) {
+  if (r.mk === "Purchase") return "—";
   let bruto = r.mk === "Domestic" ? r.cli : r.fin;
   if (!bruto && r.mk !== "Domestic") {
     const ref = String(r.ref || "").toUpperCase();
@@ -276,12 +294,17 @@ const n0 = (v) => (v == null || v === "" ? "" : nf0.format(v));
 const n2 = (v) => (v == null || v === "" ? "" : nf2.format(v));
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ehFixado = (r) => r.fix === "Fixed" || r.fix === "Fixed price";
+const ehCompra = (r) => r.mk === "Purchase";
+// lado que forma os totais: as vendas; sem nenhuma venda no filtro (só compras), as compras.
+// `todos` = a lista filtrada inteira, para um mês só de compras não trocar de lado no meio da tabela
+const lado = (g, todos = g) => (todos.some((r) => !ehCompra(r)) ? g.filter((r) => !ehCompra(r)) : g);
+const saldoTxt = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${n0(Math.abs(v))}`;
 const soma = (l, f) => l.reduce((s, r) => s + (Number(typeof f === "function" ? f(r) : r[f]) || 0), 0);
 const diffMedio = (l) => { const c = l.filter((r) => r.dif != null && r.sc); const q = soma(c, "sc"); return q ? soma(c, (r) => r.dif * r.sc) / q : null; };
 const naturais = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
 const plural = (n, s) => `${n0(n)} ${s}${n === 1 ? "" : "s"}`;
 const ORDEM_FIX = ["Fixed", "Fixed price", "Partial", "Unfixed", "—"];
-const ORDEM_SIT = ["Late", "Shipped (not closed yet)", "Scheduled (logistics)", "To ship", "To deliver"];
+const ORDEM_SIT = ["Late", "Shipped (not closed yet)", "Scheduled (logistics)", "To ship", "To deliver", "To receive"];
 const tagFix = (f) => `<span class="tag ${{ "Fixed": "t-fixado", "Fixed price": "t-fixado", "Unfixed": "t-afixar", "Partial": "t-parcial" }[f] || "t-neutro"}">${esc(f)}</span>`;
 const CLS_SIT = { "Late": "t-atrasado", "Shipped (not closed yet)": "t-embarcado", "Scheduled (logistics)": "t-prog" };
 // i = posição do contrato em D: clicar na etiqueta abre o balão com o motivo e as etapas
@@ -289,7 +312,7 @@ const tagSit = (s, i) => `<span class="tag ${CLS_SIT[s] || "t-neutro"}"${i != nu
 const MESES_PT = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
 const mesPT = (k) => (k ? `${MESES_PT[+k.slice(5, 7) - 1]}/${k.slice(2, 4)}` : "—");
 const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
-const SIT_PT = { "Late": "Atrasado", "Shipped (not closed yet)": "Já embarcado (falta baixar)", "Scheduled (logistics)": "Programado na logística", "To ship": "A embarcar", "To deliver": "A entregar" };
+const SIT_PT = { "Late": "Atrasado", "Shipped (not closed yet)": "Já embarcado (falta baixar)", "Scheduled (logistics)": "Programado na logística", "To ship": "A embarcar", "To deliver": "A entregar", "To receive": "A receber" };
 
 // Balão da situação (clique): por que está assim e em que ponto está a logística.
 // Também usado pelo balão do navio na tela Shipment (shipment.js).
@@ -300,11 +323,12 @@ export function htmlSituacao(r, hoje) {
   const passo = (estado, titulo, detalhe = "") => `<li class="p-${estado}"><i>${estado === "ok" ? "✓" : estado === "atraso" ? "!" : "○"}</i><div><b>${esc(titulo)}</b>${detalhe ? `<span>${detalhe}</span>` : ""}</div></li>`;
   const d = (x) => esc(dataBR(x));
   let motivo = "", ponto = "";
-  if (r.mk === "Domestic") {
-    const n = dias(r.emb, hoje);
-    motivo = r.sit === "Late" ? `A entrega estava prevista para <b>${d(r.emb)}</b>: ${n} ${n === 1 ? "dia" : "dias"} de atraso.`
-      : `Entrega prevista para <b>${d(r.emb)}</b>${n < 0 ? ` (daqui a ${-n} ${n === -1 ? "dia" : "dias"})` : ""}.`;
-    ponto = nota(`Entregue <b>${n0(r.ent || 0)}</b> de ${n0(r.tot ?? r.sc)} sacas · faltam <b>${n0(r.sc)}</b>.`);
+  if (r.mk === "Domestic" || r.mk === "Purchase") {
+    const n = dias(r.emb, hoje), compra = r.mk === "Purchase";
+    motivo = r.sit === "Late" ? `${compra ? "O recebimento" : "A entrega"} estava previst${compra ? "o" : "a"} para <b>${d(r.emb)}</b>: ${n} ${n === 1 ? "dia" : "dias"} de atraso.`
+      : `${compra ? "Recebimento previsto" : "Entrega prevista"} para <b>${d(r.emb)}</b>${n < 0 ? ` (daqui a ${-n} ${n === -1 ? "dia" : "dias"})` : ""}.`;
+    const ent = r.ent ?? (r.tot != null ? Math.max(0, r.tot - r.sc) : 0);
+    ponto = nota(`${compra ? `Fornecedor <b>${esc(r.cli || "—")}</b> · recebido` : "Entregue"} <b>${n0(ent)}</b> de ${n0(r.tot ?? r.sc)} sacas · faltam <b>${n0(r.sc)}</b>.`);
   } else {
     const [yh, mh] = hoje.split("-").map(Number), [ye, me] = r.mes.split("-").map(Number);
     const meses = yh * 12 + mh - (ye * 12 + me);
@@ -373,7 +397,7 @@ export async function renderEntregas(link, alvo, ctx) {
     <section class="card">
       <div class="linha-topo"><h2>Summary by month</h2><span class="muted" style="font-size:12px">Click a month to filter (you can pick several).</span></div>
       <div class="tab-wrap" style="max-height:none"><table id="resumo"></table></div>
-      <p class="nota">Average diff weighted by bags. Export: price and diff in cts/lb. Domestic: price in R$/bag. "Fixed" includes domestic fixed-price contracts.</p>
+      <p class="nota">Average diff weighted by bags. Export: price and diff in cts/lb. Domestic and purchases: price in R$/bag. "Fixed" includes fixed-price contracts${BASE.compras ? "; fixed, unfixed and lots are of the sales (of the purchases when only purchases are filtered). Net = purchases to receive − sales to deliver" : ""}.</p>
     </section>
     <div class="dica" id="dica" role="tooltip"></div>
     <div class="pop" id="pop" role="dialog" aria-label="Situação do contrato"></div>`;
@@ -466,13 +490,16 @@ export async function renderEntregas(link, alvo, ctx) {
       + (corretoresStatus === "loading" ? " · loading brokers…" : corretores ? ` · brokers as of ${corretoresQuando}` : "");
   };
 
+  // compras: só vêm para quem também tem o Dashboard Purchases
+  const temCompras = D.some(ehCompra);
+  const ROT_CLI = temCompras ? "Client / Supplier" : "Client / Importer";
   let FILTROS, COLS;
   const definir = () => {
     const temCorretor = !!corretores;
     FILTROS = [
       { k: "mes", rot: "Shipment month", val: (r) => r.mes, fmt: rotMes, ord: (a, b) => (a < b ? -1 : 1) },
       { k: "mk", rot: "Market", val: (r) => r.mk },
-      { k: "cli", rot: "Client / Importer", val: (r) => r.cli || "—" },
+      { k: "cli", rot: ROT_CLI, val: (r) => r.cli || "—" },
       { k: "cf", rot: "End client", val: (r) => r.cf },
       ...(temCorretor ? [{ k: "cor", rot: "Broker", multi: true, val: (r) => (r.cors && r.cors.length ? r.cors : ["No broker"]) }] : []),
       { k: "pd", rot: "Grade", val: (r) => r.pd || "—", ord: naturais },
@@ -484,12 +511,12 @@ export async function renderEntregas(link, alvo, ctx) {
       { k: "cert", rot: "Certification", val: (r) => (r.cert ? r.cert.split(" - ")[0] : "—") },
     ];
     COLS = [
-      { k: "emb", rot: "Shipment", v: (r) => r.emb, h: (r) => (r.mk === "Domestic" ? dataBR(r.emb) : rotMes(r.mes)), csv: (r) => dataBR(r.emb) },
+      { k: "emb", rot: "Shipment", v: (r) => r.emb, h: (r) => (r.mk === "Export" ? rotMes(r.mes) : dataBR(r.emb)), csv: (r) => dataBR(r.emb) },
       { k: "mk", rot: "Market", v: (r) => r.mk },
       { k: "c", rot: "Contract", v: (r) => r.c, h: (r) => `<b>${esc(r.c)}</b>` },
       { k: "em", rot: "Issue date", v: (r) => r.em || "", h: (r) => dataBR(r.em), csv: (r) => dataBR(r.em) },
       { k: "ref", rot: "PH/PO", v: (r) => r.ref || "" },
-      { k: "cli", rot: "Client / Importer", v: (r) => r.cli || "", cl: "corta" },
+      { k: "cli", rot: ROT_CLI, v: (r) => r.cli || "", cl: "corta" },
       { k: "cf", rot: "End client", v: (r) => r.cf, h: (r) => `<b style="font-weight:600">${esc(r.cf)}</b>` },
       { k: "fin", rot: "Alert (Digisul)", v: (r) => r.fin || "", cl: "corta" },
       { k: "pd", rot: "Grade", v: (r) => r.pd || "" },
@@ -611,15 +638,20 @@ export async function renderEntregas(link, alvo, ctx) {
   const tabelaResumo = (l) => {
     const meses = [...new Set(l.map((r) => r.mes))].sort();
     const linha = (rot, g, attrs = "") => {
-      const ex = g.filter((r) => r.mk === "Export"), it = g.filter((r) => r.mk === "Domestic");
-      const q = soma(g, "sc"), fx = soma(g.filter(ehFixado), "sc"), pct = q ? fx / q : 0;
-      const dE = diffMedio(ex), dI = diffMedio(it);
-      return `<tr${attrs}><td>${rot}</td><td class="n">${g.length}</td><td class="n">${n0(soma(ex, "sc"))}</td><td class="n">${n0(soma(it, "sc"))}</td><td class="n">${n0(q)}</td>
-        <td class="n">${n0(fx)}</td><td class="n">${n0(soma(g.filter((r) => r.fix === "Unfixed"), "sc"))}</td><td><span class="barra"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>${Math.round(pct * 100)}%</td>
-        <td class="n">${n2(soma(g, "la"))}</td><td class="n${dE < 0 ? " neg" : ""}">${dE == null ? "" : n2(dE)}</td><td class="n${dI < 0 ? " neg" : ""}">${dI == null ? "" : n2(dI)}</td>
+      const ex = g.filter((r) => r.mk === "Export"), it = g.filter((r) => r.mk === "Domestic"), cp = g.filter(ehCompra);
+      // fixado, a fixar e lotes: das vendas (das compras quando só há compras no filtro)
+      const gl = lado(g, l);
+      const qv = soma(ex, "sc") + soma(it, "sc"), qc = soma(cp, "sc");
+      const q = soma(gl, "sc"), fx = soma(gl.filter(ehFixado), "sc"), pct = q ? fx / q : 0;
+      const dE = diffMedio(ex), dI = diffMedio(it), dC = diffMedio(cp), net = qc - qv;
+      const dif = (v) => `<td class="n${v < 0 ? " neg" : ""}">${v == null ? "" : n2(v)}</td>`;
+      return `<tr${attrs}><td>${rot}</td><td class="n">${g.length}</td><td class="n">${n0(soma(ex, "sc"))}</td><td class="n">${n0(soma(it, "sc"))}</td><td class="n">${n0(qv)}</td>
+        ${temCompras ? `<td class="n">${n0(qc)}</td><td class="n${net < 0 ? " neg" : ""}">${saldoTxt(net)}</td>` : ""}
+        <td class="n">${n0(fx)}</td><td class="n">${n0(soma(gl.filter((r) => r.fix === "Unfixed"), "sc"))}</td><td><span class="barra"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>${Math.round(pct * 100)}%</td>
+        <td class="n">${n2(soma(gl, "la"))}</td>${dif(dE)}${dif(dI)}${temCompras ? dif(dC) : ""}
         <td class="n">${g.filter((r) => r.pf != null).length}</td><td class="n">${g.filter((r) => r.sit === "Late").length || ""}</td></tr>`;
     };
-    return `<thead><tr><th>Month</th><th class="n">Contracts</th><th class="n">Export bags</th><th class="n">Domestic bags</th><th class="n">Total bags</th><th class="n">Fixed (bags)</th><th class="n">Unfixed (bags)</th><th>% fixed</th><th class="n">Lots to fix</th><th class="n">Avg diff export</th><th class="n">Avg diff domestic</th><th class="n">Priced</th><th class="n">Late</th></tr></thead>
+    return `<thead><tr><th>Month</th><th class="n">Contracts</th><th class="n">Export bags</th><th class="n">Domestic bags</th><th class="n">${temCompras ? "Sales bags" : "Total bags"}</th>${temCompras ? `<th class="n">Purchase bags</th><th class="n">Net</th>` : ""}<th class="n">Fixed (bags)</th><th class="n">Unfixed (bags)</th><th>% fixed</th><th class="n">Lots to fix</th><th class="n">Avg diff export</th><th class="n">Avg diff domestic</th>${temCompras ? `<th class="n">Avg diff purchase</th>` : ""}<th class="n">Priced</th><th class="n">Late</th></tr></thead>
       <tbody>${meses.map((m) => linha(rotMes(m), l.filter((r) => r.mes === m), ` data-mes="${m}"${estado.sel.mes.has(m) ? ' class="sel"' : ""}`)).join("")}</tbody>
       <tfoot>${linha("Total", l)}</tfoot>`;
   };
@@ -661,13 +693,17 @@ export async function renderEntregas(link, alvo, ctx) {
     const iSacas = COLS.findIndex((c) => c.k === "sc");
     return meses.map((m) => {
       const g = l.filter((r) => r.mes === m), aberto = abreTudo || estado.abertos.has(m);
-      const q = soma(g, "sc"), pct = q ? soma(g.filter(ehFixado), "sc") / q : 0;
-      const ex = g.filter((r) => r.mk === "Export").length, it = g.length - ex;
+      // sacas, % fixado e lotes da linha do mês: das vendas; as compras vão na etiqueta com o saldo
+      const gl = lado(g, l), cps = g.filter(ehCompra), comVendas = l.some((r) => !ehCompra(r));
+      const q = soma(gl, "sc"), pct = q ? soma(gl.filter(ehFixado), "sc") / q : 0;
+      const ex = g.filter((r) => r.mk === "Export").length, it = g.filter((r) => r.mk === "Domestic").length, cp = cps.length;
+      const qc = soma(cps, "sc"), net = qc - soma(g.filter((r) => !ehCompra(r)), "sc");
       const cab = `<tr class="grupo${aberto ? " aberto" : ""}" data-grupo="${m}"><td colspan="${iSacas}"><div class="g-cab">
           <span class="g-seta">▶</span><span class="g-mes">${rotMes(m)}</span>
-          <span class="pill">${plural(g.length, "Contract")}</span>${ex ? `<span class="pill exp">${n0(ex)} Export</span>` : ""}${it ? `<span class="pill dom">${n0(it)} Domestic</span>` : ""}</div></td>
+          <span class="pill">${plural(g.length, "Contract")}</span>${ex ? `<span class="pill exp">${n0(ex)} Export</span>` : ""}${it ? `<span class="pill dom">${n0(it)} Domestic</span>` : ""}${cp ? `<span class="pill cmp">${n0(cp)} Purchase</span>` : ""}
+          ${cp && comVendas ? `<span class="g-cmp">${n0(qc)} bags to receive</span><span class="g-net${net < 0 ? " neg" : ""}" title="Net (buy − sell)">Net ${saldoTxt(net)}</span>` : ""}</div></td>
         ${COLS.slice(iSacas).map((c) => c.k === "fix" ? `<td><span class="g-fix"><span class="barra"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>${Math.round(pct * 100)}% Fixed</span></td>`
-          : c.soma ? `<td class="n">${c.n ? n2(soma(g, c.k)) : n0(soma(g, c.k))}</td>` : "<td></td>").join("")}</tr>`;
+          : c.soma ? `<td class="n">${c.n ? n2(soma(gl, c.k)) : n0(soma(gl, c.k))}</td>` : "<td></td>").join("")}</tr>`;
       return cab + (aberto ? ordenar(g).map((r) => `<tr class="item">${COLS.map((c) => celula(c, r)).join("")}</tr>`).join("") : "");
     }).join("");
   };
@@ -675,7 +711,7 @@ export async function renderEntregas(link, alvo, ctx) {
     const o = estado.ord;
     return `<thead><tr>${COLS.map((c) => `<th data-k="${c.k}" class="${c.n != null ? "n " : ""}${o.col === c.k ? "ord" + (o.desc ? " desc" : "") : ""}">${esc(c.rot)}</th>`).join("")}</tr></thead>
       <tbody>${linhasPorMes(l) || `<tr><td colspan="${COLS.length}" class="muted">No contracts match these filters.</td></tr>`}</tbody>
-      <tfoot><tr>${COLS.map((c, i) => (i === 0 ? `<td>Total</td>` : c.soma ? `<td class="n">${c.n ? n2(soma(l, c.k)) : n0(soma(l, c.k))}</td>` : `<td></td>`)).join("")}</tr></tfoot>`;
+      <tfoot><tr>${COLS.map((c, i) => (i === 0 ? `<td>${l.some(ehCompra) && l.some((r) => !ehCompra(r)) ? "Total sales" : "Total"}</td>` : c.soma ? `<td class="n">${c.n ? n2(soma(lado(l), c.k)) : n0(soma(lado(l), c.k))}</td>` : `<td></td>`)).join("")}</tr></tfoot>`;
   };
 
   /* ---------- CSV ---------- */
@@ -685,7 +721,7 @@ export async function renderEntregas(link, alvo, ctx) {
     const txt = [COLS.map((c) => `"${c.rot}"`).join(";"), ...l.map((r) => COLS.map((c) => cel(c, r)).join(";"))].join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob(["﻿" + txt], { type: "text/csv;charset=utf-8" }));
-    a.download = `Sales to deliver ${(BASE.carga || "").slice(0, 10).replace(/\//g, "-")}.csv`;
+    a.download = `${temCompras ? "Sales and purchases" : "Sales"} to deliver ${(BASE.carga || "").slice(0, 10).replace(/\//g, "-")}.csv`;
     root.appendChild(a); a.click(); a.remove();
   };
 
@@ -701,17 +737,25 @@ export async function renderEntregas(link, alvo, ctx) {
     }
     $id("chips").innerHTML = FILTROS.flatMap((f) => [...estado.sel[f.k]].sort(f.ord || naturais).map((v) =>
       `<span class="chip">${esc(f.rot)}: <b>${esc(f.fmt ? f.fmt(v) : v)}</b><button type="button" data-k="${f.k}" data-v="${esc(v)}" title="Remove">×</button></span>`)).join("");
-    const q = soma(l, "sc"), fx = soma(l.filter(ehFixado), "sc"), af = soma(l.filter((r) => r.fix === "Unfixed"), "sc");
-    const ex = l.filter((r) => r.mk === "Export"), it = l.filter((r) => r.mk === "Domestic");
-    const atr = l.filter((r) => r.sit === "Late");
-    const dE = diffMedio(ex), dI = diffMedio(it);
+    // fixado / a fixar: das vendas (das compras quando o filtro só tem compras)
+    const lv = lado(l);
+    const fx = soma(lv.filter(ehFixado), "sc"), af = soma(lv.filter((r) => r.fix === "Unfixed"), "sc"), qLado = soma(lv, "sc");
+    const ex = l.filter((r) => r.mk === "Export"), it = l.filter((r) => r.mk === "Domestic"), cp = l.filter(ehCompra);
+    const qv = soma(ex, "sc") + soma(it, "sc"), qc = soma(cp, "sc");
+    const atr = l.filter((r) => r.sit === "Late"), atrC = atr.filter(ehCompra);
+    const dE = diffMedio(ex), dI = diffMedio(it), dC = diffMedio(cp);
+    const fxC = soma(cp.filter(ehFixado), "sc");
     $id("kpis").innerHTML = [
-      ["Contracts", n0(l.length), `${ex.length} export · ${it.length} domestic`],
-      ["Bags to deliver", n0(q), `${n0(soma(ex, "sc"))} export · ${n0(soma(it, "sc"))} domestic`],
-      ["Fixed", n0(fx), q ? `${Math.round((fx / q) * 100)}% of bags` : ""],
-      ["Unfixed", n0(af), `${n2(soma(l, "la"))} lots to fix`],
-      ["Avg diff", dE == null ? "—" : n2(dE), `export · domestic: ${dI == null ? "—" : n2(dI)}`],
-      ["Late", n0(atr.length), atr.length ? `${n0(soma(atr, "sc"))} bags` : "none"],
+      ["Contracts", n0(l.length), `${ex.length} export · ${it.length} domestic${temCompras ? ` · ${cp.length} purchase` : ""}`],
+      ["Bags to deliver", n0(qv), `${n0(soma(ex, "sc"))} export · ${n0(soma(it, "sc"))} domestic`],
+      ...(temCompras ? [
+        ["Bags to receive", n0(qc), qc ? `${cp.length} purchases · ${Math.round((fxC / qc) * 100)}% fixed` : "no purchases in the filter"],
+        ["Net (buy − sell)", saldoTxt(qc - qv), qc - qv > 0 ? "long: more to receive than to deliver" : qc - qv < 0 ? "short: more to deliver than to receive" : "even"],
+      ] : []),
+      [lv === l || !cp.length ? "Fixed" : "Fixed (sales)", n0(fx), qLado ? `${Math.round((fx / qLado) * 100)}% of bags` : ""],
+      [lv === l || !cp.length ? "Unfixed" : "Unfixed (sales)", n0(af), `${n2(soma(lv, "la"))} lots to fix`],
+      ["Avg diff", dE == null ? "—" : n2(dE), `export · domestic: ${dI == null ? "—" : n2(dI)}${temCompras ? ` · purchase: ${dC == null ? "—" : n2(dC)}` : ""}`],
+      ["Late", n0(atr.length), atr.length ? `${n0(soma(atr, "sc"))} bags${atrC.length ? ` · ${atrC.length} purchase${atrC.length === 1 ? "" : "s"}` : ""}` : "none"],
     ].map(([a, b, c]) => `<div class="kpi"><small>${a}</small><strong>${b}</strong><em>${c}</em></div>`).join("");
     $id("resumo").innerHTML = tabelaResumo(l);
     $id("tit-contratos").textContent = `Contracts (${l.length})`;
@@ -722,18 +766,19 @@ export async function renderEntregas(link, alvo, ctx) {
   montarFiltros();
   atualizar();
 
-  // corretores das vendas (Dashboard Brokers): contrato → nomes. Sem acesso, segue sem eles.
+  // corretores (Dashboard Brokers): venda ou compra + contrato → nomes. Sem acesso, segue sem eles.
   ctx.api.corretoresDigisul?.().then((j) => {
     const mapa = new Map();
     for (const r of j.linhas ?? []) {
-      if (r.tipo !== "SALE" || !r.nome) continue;
-      const k = chaveCtr(r.contrato);
+      if (!r.nome || (r.tipo !== "SALE" && r.tipo !== "PURCHASE")) continue;
+      const k = `${r.tipo}|${chaveCtr(r.contrato)}`;
       (mapa.get(k) ?? mapa.set(k, new Set()).get(k)).add(r.nome);
     }
     corretores = mapa;
     corretoresQuando = j.consultadoEm ? new Date(j.consultadoEm).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
     for (const r of D) {
-      const k = chaveCtr(r.c), s = mapa.get(k) || mapa.get(k.replace(/^(BR[A-Z]+-\d+\/\d{2}).*$/, "$1"));
+      const t = ehCompra(r) ? "PURCHASE" : "SALE", k = chaveCtr(r.c);
+      const s = mapa.get(`${t}|${k}`) || mapa.get(`${t}|${k.replace(/^(BR[A-Z]+-\d+\/\d{2}).*$/, "$1")}`);
       r.cors = s ? [...s] : null;
     }
   }).catch(() => { corretores = null; }).finally(() => {
