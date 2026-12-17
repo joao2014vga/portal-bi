@@ -328,6 +328,11 @@ export function criarDemo() {
 
     // shipment: os dados vêm do Digisul (indisponível na demonstração); as edições ficam no navegador
     async shipmentEdicoes() { return structuredClone(Object.values(db.shipment ?? {})); },
+    async shipmentMudancas(desde) {
+      const l = (db.shipment_mudancas ?? []).filter((m) => m.detectado_em >= desde);
+      return { lista: structuredClone(l), inicio: db.shipment_mudancas?.[0]?.detectado_em ?? null };
+    },
+    async shipmentLogistica() { return db.shipment_logistica ?? null; },
     async salvarShipment(linhas) {
       const agora = new Date().toISOString();
       // como no Supabase: só os campos enviados mudam, o resto fica como estava

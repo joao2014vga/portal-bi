@@ -292,9 +292,10 @@ const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const SIT_PT = { "Late": "Atrasado", "Shipped (not closed yet)": "Já embarcado (falta baixar)", "Scheduled (logistics)": "Programado na logística", "To ship": "A embarcar", "To deliver": "A entregar" };
 
 // Balão da situação (clique): por que está assim e em que ponto está a logística.
+// Também usado pelo balão do navio na tela Shipment (shipment.js).
 // Etapas da logística do Digisul: booking → estufagem → contêiner vazio → contêiner cheio no
 // terminal (deadline do café) → NF de exportação → DU-E → embarque (BL).
-function htmlSituacao(r, hoje) {
+export function htmlSituacao(r, hoje) {
   const nota = (t) => `<p>${t}</p>`;
   const passo = (estado, titulo, detalhe = "") => `<li class="p-${estado}"><i>${estado === "ok" ? "✓" : estado === "atraso" ? "!" : "○"}</i><div><b>${esc(titulo)}</b>${detalhe ? `<span>${detalhe}</span>` : ""}</div></li>`;
   const d = (x) => esc(dataBR(x));

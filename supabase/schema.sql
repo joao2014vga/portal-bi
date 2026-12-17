@@ -2625,3 +2625,134 @@ as $$
       ) d
     ) t), '{}'::jsonb) end;
 $$;
+
+-- =====================================================================
+-- 44. SHIPMENT: HISTÓRICO DO QUE MUDOU NO DIGISUL
+-- Toda vez que o retrato das exportações é regravado (6h ou "Refresh"), este
+-- gatilho compara o retrato novo com o anterior e guarda, por contrato e campo,
+-- o valor de antes e o de agora: é o PROCV que o time fazia na planilha, feito
+-- uma vez por dia para todos. Entram os contratos a embarcar no retrato anterior
+-- ou no novo (o que embarcou aparece com data_saida, status_embarque…).
+--   campo '_novo'  contrato que entrou na lista a embarcar (novo no Digisul)
+--   campo '_saiu'  contrato a embarcar que sumiu do Digisul (renomeado, dividido, cancelado)
+-- Ignora campos que mudam sem interessar à programação (saldo em US$, sacas saídas).
+-- Se o retrato novo vier com bem menos linhas (consulta incompleta), não registra nada.
+-- Um erro aqui nunca impede a gravação do retrato (só vira aviso no log).
+-- Vê quem tem acesso ao card Shipment; ninguém grava pela API (só o gatilho).
+-- Pré-requisitos: seções 25 e 27. Pode rodar de novo à vontade.
+-- =====================================================================
+create table if not exists public.bi_shipment_mudancas (
+  id            bigint generated always as identity primary key,
+  contrato      text not null,
+  campo         text not null,
+  de            text,
+  para          text,
+  detectado_em  timestamptz not null default now(),
+  retrato_de    timestamptz,   -- hora da consulta ao Digisul do retrato anterior
+  retrato_para  timestamptz    -- e a do novo
+);
+create index if not exists bi_shipment_mudancas_em on public.bi_shipment_mudancas (detectado_em desc);
+create index if not exists bi_shipment_mudancas_contrato on public.bi_shipment_mudancas (contrato);
+
+-- diferenças entre dois retratos (separada do gatilho para dar para testar com select)
+create or replace function public.bi_shipment_diferencas(p_antes jsonb, p_depois jsonb)
+returns table (contrato text, campo text, de text, para text)
+language sql immutable set search_path = public
+as $$
+  with a as (select e->>'contrato' as c, e as v from jsonb_array_elements(p_antes) e),
+       d as (select e->>'contrato' as c, e as v from jsonb_array_elements(p_depois) e)
+  select d.c, k.k, a.v->>k.k, d.v->>k.k
+  from d
+  join a on a.c = d.c
+  cross join lateral (select jsonb_object_keys(a.v || d.v) as k) k
+  where (a.v->>'status_embarque' = 'To be Shipped' or d.v->>'status_embarque' = 'To be Shipped')
+    and k.k <> all (array['saldo_usd', 'saida', 'com_bl'])
+    and (a.v->k.k) is distinct from (d.v->k.k)
+  union all
+  select d.c, '_novo', null, d.v->>'status_embarque'
+  from d
+  where d.v->>'status_embarque' = 'To be Shipped' and not exists (select 1 from a where a.c = d.c)
+  union all
+  select a.c, '_saiu', a.v->>'status_embarque', null
+  from a
+  where a.v->>'status_embarque' = 'To be Shipped' and not exists (select 1 from d where d.c = a.c)
+$$;
+
+create or replace function public.bi_shipment_registra_mudancas()
+returns trigger
+language plpgsql security definer set search_path = public
+as $$
+begin
+  if jsonb_typeof(old.linhas) <> 'array' or jsonb_typeof(new.linhas) <> 'array'
+     or jsonb_array_length(new.linhas) < jsonb_array_length(old.linhas) * 0.8 then
+    raise warning 'bi_shipment_registra_mudancas: retrato com % linhas (antes %), nada registrado',
+      jsonb_array_length(new.linhas), jsonb_array_length(old.linhas);
+    return null;
+  end if;
+  insert into public.bi_shipment_mudancas (contrato, campo, de, para, retrato_de, retrato_para)
+  select x.contrato, x.campo, x.de, x.para, old.consultado_em, new.consultado_em
+  from public.bi_shipment_diferencas(old.linhas, new.linhas) x;
+  return null;
+exception when others then
+  raise warning 'bi_shipment_registra_mudancas: %', sqlerrm;
+  return null;
+end;
+$$;
+drop trigger if exists bi_shipment_registra_mudancas on public.bi_qualidade_cache;
+create trigger bi_shipment_registra_mudancas after update on public.bi_qualidade_cache
+  for each row
+  when (new.consulta = 'exportacao' and old.linhas is distinct from new.linhas)
+  execute function public.bi_shipment_registra_mudancas();
+
+alter table public.bi_shipment_mudancas enable row level security;
+revoke all on public.bi_shipment_mudancas from anon, authenticated;
+grant select on public.bi_shipment_mudancas to authenticated;
+drop policy if exists bi_shipment_mudancas_select on public.bi_shipment_mudancas;
+create policy bi_shipment_mudancas_select on public.bi_shipment_mudancas for select to authenticated
+  using (public.bi_ve_painel('portal:shipment'));
+revoke all on function public.bi_shipment_diferencas(jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.bi_shipment_registra_mudancas() from public, anon, authenticated;
+notify pgrst, 'reload schema';
+
+-- Para conferir:
+--   select date_trunc('day', detectado_em) dia, count(*), count(distinct contrato) from public.bi_shipment_mudancas group by 1 order by 1 desc;
+--   select * from public.bi_shipment_mudancas order by id desc limit 50;
+
+-- =====================================================================
+-- 45. SHIPMENT: LOGÍSTICA DE CADA CONTRATO (clique no navio)
+-- O balão do navio na tela Shipment mostra em que ponto está o embarque, com as
+-- mesmas etapas do Export & Domestic Sales: booking → estufagem → contêiner vazio
+-- → contêiner cheio no terminal → NF de exportação → DU-E → embarque (BL).
+-- A logística vem do último sync do Digisul da Position (bi_position_detalhe,
+-- fonte 'api', tipo 'logistica'). Devolve só a logística, só para quem tem o
+-- card Shipment (null para os demais). Pode rodar de novo à vontade.
+-- =====================================================================
+create or replace function public.bi_shipment_logistica()
+returns jsonb
+language sql stable security definer set search_path = public
+as $$
+  with ok as (select public.bi_ve_painel('portal:shipment') as v),
+  lo as (
+    select r->>'contrato' as c, r
+    from public.bi_position_detalhe, jsonb_array_elements(linhas) r, ok
+    where ok.v and fonte = 'api' and tipo = 'logistica' and coalesce(r->>'contrato', '') <> ''
+  ),
+  por as (
+    select c, jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+      'navio', nullif(r->>'navio', ''), 'booking', nullif(r->>'booking', ''), 'terminal', nullif(r->>'terminal', ''),
+      'estufagem', nullif(r->>'estufagem', ''), 'prev_carga', nullif(r->>'prev_carga', ''), 'dead_cafe', nullif(r->>'dead_cafe', ''),
+      'etd', nullif(r->>'etd', ''), 'eta', nullif(r->>'eta', ''), 'vazio', nullif(r->>'vazio', ''), 'cheio', nullif(r->>'cheio', ''),
+      'nfs', nullif((r->>'nfs')::numeric, 0), 'due', nullif(r->>'due', ''), 'bl', nullif(r->>'bl', ''), 'data_bl', nullif(r->>'data_bl', ''),
+      'containers', (r->>'containers')::numeric, 'tipo_container', nullif(r->>'tipo_container', ''), 'sacas', (r->>'sacas')::numeric))
+      order by r->>'etd', r->>'booking') as log
+    from lo group by c
+  )
+  select case when (select v from ok) then jsonb_build_object(
+    'carga', (select max(created_at) from public.bi_position_cargas where fonte = 'api'),
+    'contratos', coalesce((select jsonb_object_agg(c, log) from por), '{}'::jsonb)) end;
+$$;
+revoke all on function public.bi_shipment_logistica() from public, anon;
+grant execute on function public.bi_shipment_logistica() to authenticated;
+
+-- Para conferir (como usuário logado com o card Shipment):
+--   select jsonb_object_keys(public.bi_shipment_logistica()->'contratos');

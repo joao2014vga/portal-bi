@@ -1000,6 +1000,45 @@ input:disabled { background: var(--sup-2); color: var(--texto-3); }
 .shp-check .tag:last-child { margin-bottom: 0; }
 .shp-ok { background: var(--ok-bg); color: var(--ok); }
 .shp-atras td.shp-c-prev_carga { color: var(--critico); font-weight: 600; }
+/* alterações do Digisul no período escolhido */
+.shp-tab td.shp-mudou { background: color-mix(in srgb, var(--alerta) 14%, var(--sup)); box-shadow: inset 3px 0 0 var(--alerta); cursor: help; }
+.shp-tab tbody tr:hover td.shp-mudou { background: color-mix(in srgb, var(--alerta) 20%, var(--sup)); }
+.shp-selo { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 4px; border-radius: 9px;
+  font-size: 10.5px; font-weight: 700; line-height: 1; vertical-align: 1px; cursor: help; background: var(--alerta-bg); color: var(--alerta); }
+.shp-selo-novo { background: var(--info-bg); color: var(--info); text-transform: uppercase; letter-spacing: .03em; }
+.shp-saiu { display: flex; gap: 8px; align-items: flex-start; border-radius: 10px; margin-bottom: 12px; line-height: 1.45; }
+.shp-saiu .ic { flex: none; margin-top: 2px; }
+/* navio: clique abre o balão da logística (mesmo conteúdo do Export & Domestic Sales) */
+.shp-nav { border: 0; background: none; padding: 0; font: inherit; color: var(--info); cursor: pointer; text-align: left;
+  text-decoration: underline dotted; text-underline-offset: 3px; }
+.shp-nav:hover, .shp-nav:focus-visible { text-decoration-style: solid; }
+.shp-nav.aberto { font-weight: 600; }
+.shp-pop { position: fixed; z-index: 1001; display: none; width: 380px; max-width: calc(100vw - 16px); overflow: auto; padding: 12px 14px 10px;
+  background: var(--sup); color: var(--texto); border: 1px solid var(--borda); border-radius: 12px; box-shadow: 0 12px 32px rgba(20, 40, 30, .24);
+  font-size: 12.5px; line-height: 1.45; }
+.shp-pop.on { display: block; }
+.shp-pop .pop-x { position: absolute; top: 6px; right: 8px; border: 0; background: none; font-size: 18px; line-height: 1; cursor: pointer; color: var(--texto-2); padding: 2px 6px; }
+.shp-pop .pop-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-right: 22px; margin-bottom: 4px; }
+.shp-pop .pop-cab b { font-size: 14px; }
+.shp-pop .pop-cab small { color: var(--texto-2); }
+.shp-pop .tag { padding: 1px 8px; }
+.shp-pop .t-atrasado { background: var(--critico-bg); color: var(--critico); }
+.shp-pop .t-embarcado { background: var(--info-bg); color: var(--info); }
+.shp-pop .t-prog { background: var(--ok-bg); color: var(--ok); }
+.shp-pop .t-neutro { background: var(--sup-2); color: var(--texto-2); }
+.shp-pop h4 { margin: 10px 0 3px; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--texto-2); }
+.shp-pop h5 { margin: 8px 0 2px; font-size: 12px; }
+.shp-pop p { margin: 0 0 4px; }
+.shp-pop ol { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; gap: 5px; }
+.shp-pop li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; align-items: start; }
+.shp-pop li i { font-style: normal; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; font-weight: 700; margin-top: 1px; }
+.shp-pop li.p-ok i { background: var(--ok-bg); color: var(--ok); }
+.shp-pop li.p-pend i { background: var(--sup-2); color: var(--texto-2); border: 1px solid var(--borda); }
+.shp-pop li.p-atraso i { background: var(--critico-bg); color: var(--critico); }
+.shp-pop li b { font-weight: 600; }
+.shp-pop li span { display: block; color: var(--texto-2); font-size: 12px; }
+.shp-pop li.p-atraso span { color: var(--critico); }
+.shp-pop-fonte { margin: 8px 0 0; font-size: 11.5px; color: var(--texto-3); }
 @media (max-width: 900px) {
   .shp-tab .shp-c-cliente { position: static; width: auto; min-width: 0; }
   .shp-tab .shp-c-contrato { left: 0; }

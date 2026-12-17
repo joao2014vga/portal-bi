@@ -13,14 +13,22 @@
 //     ela gerou no estoque (Doc_Origem "Guia de Serviço R-xxx/2026")
 //   - guia BRC: o contrato de compra (fornecedor, padrão, sacas)
 //   - LOCAL: sugerido pelo armazém da guia ou pelo local de estufagem
+//
+// O que mudou no Digisul (data de carga, navio, booking…) vem de bi_shipment_mudancas
+// (seção 44): a cada retrato novo, um gatilho guarda o valor de antes e o de agora.
+// A tela marca a célula alterada no período escolhido, com o valor antigo no balão.
 // =====================================================================
 import { esc, $, $$, icon, toast, confirmar, tempoRelativo, storage } from "./ui.js";
 import { fmtN, fmtData, fmtMes, carregarXlsx, vigiarNegativos } from "./position.js";
 import { LOCALE, t } from "./i18n.js";
+import { htmlSituacao } from "./entregas.js"; // o mesmo balão do Export & Domestic Sales
 
 export const ehPainelShipment = (link) => /^portal:shipment$/.test(link ?? "");
 
 const CHAVE_FILTROS = "portalbi_shipment_filtros";
+const CHAVE_VISITA = "portalbi_shipment_visita";
+// período das alterações do Digisul marcadas na tabela
+const PERIODOS = { 1: "Last 24 hours", 7: "Last 7 days", 30: "Last 30 days", visit: "Since my last visit" };
 const SEM_GUIA = ["SEM GUIA", "OK", "COMPRA BANCO"]; // o que já se usa na planilha quando não há guia R
 
 // =====================================================================
@@ -134,6 +142,29 @@ export function analisar(r, ed, ix, { hoje, uso }) {
   return { tipo, guia, compra, lotes, sugestao, avisos };
 }
 
+// O que mudou por contrato no período: { campos: Map(campo -> { de, para, em, n }), novo, saiu }.
+// `de` é o valor do começo do período e `para` o de agora; campo que mudou e voltou ao que
+// era não conta. `lista` vem em ordem de gravação. '_novo' = entrou na lista a embarcar,
+// '_saiu' = sumiu do Digisul (renomeado, dividido ou cancelado).
+export function resumirMudancas(lista, desde) {
+  const por = new Map();
+  for (const m of lista ?? []) {
+    if (m.detectado_em < desde) continue;
+    if (!por.has(m.contrato)) por.set(m.contrato, { campos: new Map(), novo: false, saiu: false });
+    const c = por.get(m.contrato);
+    if (m.campo === "_novo") { if (c.saiu) c.saiu = false; else c.novo = true; continue; } // voltou
+    if (m.campo === "_saiu") { c.novo = false; c.saiu = true; continue; }
+    const x = c.campos.get(m.campo);
+    if (x) Object.assign(x, { para: m.para, em: m.detectado_em, n: x.n + 1 });
+    else c.campos.set(m.campo, { de: m.de, para: m.para, em: m.detectado_em, n: 1 });
+  }
+  for (const [k, c] of por) {
+    for (const [f, x] of c.campos) if ((x.de ?? "") === (x.para ?? "")) c.campos.delete(f);
+    if (!c.campos.size && !c.novo && !c.saiu) por.delete(k);
+  }
+  return por;
+}
+
 // sacas de todos os contratos que apontam para cada guia
 export function usoDasGuias(rows, edicoes, ix) {
   const uso = new Map();
@@ -160,7 +191,7 @@ const COLS = [
 // Balão do cabeçalho: o que é cada coluna (frases inteiras, para o dicionário PT achar)
 const DICAS = {
   cliente: "Client of the export contract, from Digisul.",
-  contrato: "Export contract (BRAS) in Digisul.",
+  contrato: "Export contract (BRAS) in Digisul. The number next to it counts the fields that changed in Digisul in the chosen period (New: it entered the list); hover it to see what changed. Changed cells are highlighted.",
   referencia: "The client's own reference for the contract.",
   sacas: "Bags in the contract.",
   peso: "Contract weight in kg.",
@@ -183,7 +214,7 @@ const DICAS = {
   destino: "Destination port.",
   booking: "Booking number.",
   armador: "Shipping line.",
-  navio: "Vessel.",
+  navio: "Vessel. Click it to see why the contract is late or on schedule and where the shipment stands: booking, stuffing, containers, export invoice, DU-E and BL.",
   emissao: "Date the contract was issued.",
   containers: "Number of containers.",
 };
@@ -212,13 +243,96 @@ const CAMPO = { guia: "guia", obs: "obs", local_ed: "local" };
 const NUM = new Set(["n", "n2"]);
 const ehData = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? ""));
 
+// campos do Digisul que mudam mas não são coluna da tabela: [rótulo, tipo]
+const OUTROS_CAMPOS = {
+  importador: ["Importer", "t"], filial: ["Branch", "t"], especie: ["Species", "t"], data_bl: ["BL date", "d"],
+  data_saida: ["Departure", "d"], chegada_destino: ["Arrival", "d"], lotes_entregues: ["Lots shipped", "t"],
+  padrao_lotes: ["Lot quality", "t"], origem_lote: ["Lot origin", "t"], status_embarque: ["Status", "t"],
+};
+const infoCampo = (k) => { const c = COLS.find(([x]) => x === k); return c ? [c[1], c[2]] : OUTROS_CAMPOS[k] ?? [k, "t"]; };
+// dia (no fuso de quem vê) no mesmo formato das datas da tabela
+const diaMes = (iso) => fmtData(new Date(iso).toLocaleDateString("sv"));
+// "Exp. loading: 07/12/2026 → 17/12/2026" (um por linha), para o balão e o Excel
+function textoMudancas(mc) {
+  if (!mc) return "";
+  const l = [];
+  if (mc.novo) l.push(t("New contract in the list to ship"));
+  for (const [k, x] of mc.campos) {
+    const [rot, tipo] = infoCampo(k);
+    const v = (s) => (k === "qualidade" ? cortarTxt(s, 60) : fmtCel(s, tipo)) || t("(empty)");
+    l.push(`${t(rot)}: ${v(x.de)} → ${v(x.para)}`);
+  }
+  return l.join("\n");
+}
+const cortarTxt = (s, n) => (String(s ?? "").length > n ? String(s).slice(0, n - 1) + "…" : String(s ?? ""));
+
 function fmtCel(v, tipo) {
   if (v == null || v === "") return "";
-  if (tipo === "n") return fmtN(v);
-  if (tipo === "n2") return fmtN(v, 2);
+  if (tipo === "n") return fmtN(Number(v));
+  if (tipo === "n2") return fmtN(Number(v), 2);
   if (tipo === "d") return ehData(v) ? fmtData(v) : String(v);
   if (tipo === "m") return ehData(v) ? fmtMes(v) : String(v);
   return String(v);
+}
+
+// ---------------------------------------------------------------------
+// Balão da logística (clique no navio): por que o contrato está na situação
+// que está e em que ponto está o embarque — o mesmo balão do Export & Domestic
+// Sales (htmlSituacao). A situação segue a mesma regra de lá (bi_sales_delivery):
+// com BL = já embarcado; mês de embarque passado = atrasado; na logística =
+// programado; senão, a embarcar.
+// O balão fica no body (não é cortado pela rolagem) e não guarda estado em
+// variável: o contrato aberto fica em data-c, então serve para qualquer desenho.
+// ---------------------------------------------------------------------
+export function situacaoLogistica(r, log, hoje) {
+  const mes = (r.embarque || "").slice(0, 7);
+  const sit = log.some((l) => l.bl || l.data_bl) ? "Shipped (not closed yet)"
+    : mes && mes < hoje.slice(0, 7) ? "Late"
+    : log.length ? "Scheduled (logistics)" : "To ship";
+  // "Bags" é o total do contrato: o saldo desconta os embarques da logística que já têm BL
+  const tot = Number(r.sacas) || 0;
+  const embarcado = log.reduce((s, l) => s + (l.bl || l.data_bl ? Number(l.sacas) || 0 : 0), 0);
+  const sc = Math.max(0, Math.round(tot - embarcado));
+  return { c: r.contrato, mk: "Export", mes, sit, sc, tot: embarcado ? tot : null, pc: r.prev_carga || null, log };
+}
+function popLogistica() {
+  let p = document.getElementById("shpPop");
+  if (!p) {
+    p = document.createElement("div");
+    p.id = "shpPop";
+    p.className = "shp-pop";
+    p.setAttribute("role", "dialog");
+    p.setAttribute("aria-label", "Logística do embarque");
+    p.addEventListener("click", (e) => { if (e.target.closest(".pop-x")) fecharLogistica(); });
+    document.body.appendChild(p);
+    // fecha clicando fora, no Esc, rolando a tela ou a tabela, mudando o tamanho ou de página
+    document.addEventListener("click", (e) => { if (!e.target.closest?.("#shpPop, .shp-nav")) fecharLogistica(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharLogistica(); });
+    window.addEventListener("scroll", (e) => { if (!(e.target instanceof Element && e.target.closest("#shpPop"))) fecharLogistica(); }, true);
+    window.addEventListener("resize", fecharLogistica);
+    window.addEventListener("hashchange", fecharLogistica);
+  }
+  return p;
+}
+function fecharLogistica() {
+  const p = document.getElementById("shpPop");
+  if (!p?.classList.contains("on")) return;
+  p.classList.remove("on");
+  p.dataset.c = "";
+  document.querySelectorAll(".shp-nav.aberto").forEach((b) => { b.classList.remove("aberto"); b.setAttribute("aria-expanded", "false"); });
+}
+// abre embaixo do navio; se não couber, em cima; se nem assim, no lado com mais espaço, com rolagem
+function posicionarPop(p, alvoEl) {
+  p.style.maxHeight = "";
+  const t = alvoEl.getBoundingClientRect(), w = p.offsetWidth;
+  let h = p.offsetHeight, y;
+  const x = Math.min(Math.max(8, t.left), innerWidth - w - 8);
+  const embaixo = innerHeight - t.bottom - 16, emcima = t.top - 16;
+  if (h <= embaixo) y = t.bottom + 8;
+  else if (h <= emcima) y = t.top - h - 8;
+  else { h = Math.max(embaixo, emcima); p.style.maxHeight = `${h}px`; y = embaixo >= emcima ? t.bottom + 8 : 8; }
+  p.style.left = `${x}px`;
+  p.style.top = `${y}px`;
 }
 
 // =====================================================================
@@ -228,18 +342,40 @@ export async function renderShipment(link, alvo, ctx) {
   vigiarNegativos(alvo);
   const api = ctx.api;
   let dados, ix, edicoes = new Map(), erroEdicao = null;
+  let mud = null;           // { lista, inicio } do histórico; null = não instalado ou sem acesso
+  let logi = null;          // { carga, contratos } da logística (balão do navio); null = sem acesso
+  let resumo = new Map();   // resumirMudancas() do período escolhido
   let salvos = {};
   try { salvos = JSON.parse(storage.get(CHAVE_FILTROS) ?? "{}") ?? {}; } catch { /* filtro salvo inválido */ }
-  const filtros = { filial: null, ate: "next", situacao: "", cliente: "", busca: "", ...salvos };
-  const guardarFiltros = () => storage.set(CHAVE_FILTROS, JSON.stringify({ filial: filtros.filial, ate: filtros.ate, situacao: filtros.situacao }));
+  const filtros = { filial: null, ate: "next", situacao: "", cliente: "", busca: "", mudou: "7", ...salvos };
+  if (!PERIODOS[filtros.mudou]) filtros.mudou = "7";
+  const guardarFiltros = () => storage.set(CHAVE_FILTROS, JSON.stringify({ filial: filtros.filial, ate: filtros.ate, situacao: filtros.situacao, mudou: filtros.mudou }));
+
+  // "desde a minha última visita": aberturas com menos de 2 h entre si contam como a mesma visita
+  const visita = (() => {
+    let v = {};
+    try { v = JSON.parse(storage.get(CHAVE_VISITA) ?? "{}") ?? {}; } catch { /* inválido: começa de novo */ }
+    const agora = new Date().toISOString();
+    v = !v.ultima || Date.now() - Date.parse(v.ultima) > 2 * 3600e3 ? { anterior: v.ultima ?? null, ultima: agora } : { ...v, ultima: agora };
+    storage.set(CHAVE_VISITA, JSON.stringify(v));
+    return v;
+  })();
+  const atras = (dias) => new Date(Date.now() - dias * 864e5).toISOString();
+  const desdeMud = () => (filtros.mudou === "visit" ? visita.anterior ?? atras(7) : atras(Number(filtros.mudou)));
+  const janelaMud = () => [atras(45), visita.anterior].filter(Boolean).sort()[0];
 
   const carregar = async (fresco = false) => {
     alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> ${fresco ? "Fetching the latest data from Digisul…" : "Loading the shipment schedule…"}</div>`;
     erroEdicao = null;
     try {
+      // o histórico depois do Refresh: o gatilho grava junto com o retrato novo
       const [d, ed] = await Promise.all([
         api.qualidade("shipment", fresco),
         api.shipmentEdicoes().catch((e) => { erroEdicao = e.message; return []; }),
+      ]);
+      [mud, logi] = await Promise.all([
+        api.shipmentMudancas(janelaMud()).catch(() => null),
+        api.shipmentLogistica().catch(() => null),
       ]);
       dados = d;
       ix = indexar(d);
@@ -285,6 +421,7 @@ export async function renderShipment(link, alvo, ctx) {
     none: ({ a }) => a.tipo === "vazio" || a.tipo === "sem",
     week: (x) => SITUACOES.none(x) && !!x.r.prev_carga && x.r.prev_carga <= somarDias(dados.hoje, 7),
     alert: ({ a }) => a.avisos.some((v) => v.nivel !== "info"),
+    changed: ({ r }) => resumo.has(r.contrato),
   };
 
   // ---------------------------------------------------------------- desenho
@@ -296,7 +433,8 @@ export async function renderShipment(link, alvo, ctx) {
     const opt = (v, rot, atual) => `<option value="${esc(v)}" ${atual === v ? "selected" : ""}>${esc(rot)}</option>`;
     alvo.innerHTML = `<div class="pos shp">
       <div class="pos-topo">
-        <div class="pos-data">${icon("clock")}<span>Digisul data as of <strong>${esc(em)}</strong></span><span class="muted">· updated daily at 6:00, or now with Refresh · Order, Notes and Warehouse are saved for everyone as you type</span></div>
+        <div class="pos-data">${icon("clock")}<span>Digisul data as of <strong>${esc(em)}</strong></span><span class="muted">· updated daily at 6:00, or now with Refresh · Order, Notes and Warehouse are saved for everyone as you type${
+          mud?.inicio ? ` · ${esc(t("Digisul changes recorded since {d}", { d: diaMes(mud.inicio) }))}` : ""}</span></div>
         <div class="pos-acoes">
           <button class="btn" id="shpImportar" title="Bring Order, Notes and Warehouse from the Shipment spreadsheet (.xlsx)">${icon("upload")}<span>Import spreadsheet</span></button>
           <button class="btn" id="shpExportar" title="Download what is on screen as an Excel file">${icon("download")}<span>Excel</span></button>
@@ -309,9 +447,12 @@ export async function renderShipment(link, alvo, ctx) {
         <label class="busca sm">${icon("search")}<input type="search" id="shpBusca" placeholder="Contract, client, order or notes" value="${esc(filtros.busca)}" aria-label="Search"></label>
         <label class="qa-fil"><span>Branch</span><select id="shpFilial">${opt("", "All", filtros.filial)}${filiais.map((f) => opt(f, f, filtros.filial)).join("")}</select></label>
         <label class="qa-fil"><span>Shipment</span><select id="shpAte">${opt("next", "Up to next month", filtros.ate)}${opt("3", "Next 3 months", filtros.ate)}${opt("all", "All to ship", filtros.ate)}</select></label>
-        <label class="qa-fil"><span>Service order</span><select id="shpSit">${opt("", "All", filtros.situacao)}${opt("none", "No order yet", filtros.situacao)}${opt("week", "Loading within 7 days, no order", filtros.situacao)}${opt("alert", "With alerts", filtros.situacao)}</select></label>
+        <label class="qa-fil"><span>Service order</span><select id="shpSit">${opt("", "All", filtros.situacao)}${opt("none", "No order yet", filtros.situacao)}${opt("week", "Loading within 7 days, no order", filtros.situacao)}${opt("alert", "With alerts", filtros.situacao)}${mud ? opt("changed", "Changed in Digisul", filtros.situacao) : ""}</select></label>
         <label class="qa-fil"><span>Client</span><select id="shpCli">${opt("", "All", filtros.cliente)}${clientes.map((c) => opt(c, c, filtros.cliente)).join("")}</select></label>
+        ${mud ? `<label class="qa-fil" title="${esc(t("Cells that changed in Digisul in this period are highlighted; hover one to see the previous value"))}"><span>Changes</span><select id="shpMud">${
+          Object.entries(PERIODOS).map(([v, rot]) => opt(v, rot, filtros.mudou)).join("")}</select></label>` : ""}
       </div>
+      <div id="shpSaiu"></div>
       <div class="pos-kpis" id="shpKpis"></div>
       <section class="pos-card shp-card">
         <div class="shp-rolagem" id="shpTabela"></div>
@@ -328,7 +469,9 @@ export async function renderShipment(link, alvo, ctx) {
     $("#shpArquivo", alvo).addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) importar(f); });
     const ao = (id, k, guardar = true) => $(id, alvo).addEventListener("change", (e) => { filtros[k] = e.target.value; if (guardar) guardarFiltros(); if (k === "filial") filtros.cliente = ""; k === "filial" ? desenhar() : desenharTabela(); });
     ao("#shpFilial", "filial"); ao("#shpAte", "ate"); ao("#shpSit", "situacao"); ao("#shpCli", "cliente", false);
+    if (mud) ao("#shpMud", "mudou");
     ligarDicas();
+    if (logi) $("#shpTabela", alvo).addEventListener("click", (e) => { const b = e.target.closest(".shp-nav"); if (b) abrirLogistica(b); });
     // card clicado = mesmo filtro do "Service order"; clicar de novo (ou no total) mostra tudo
     $("#shpKpis", alvo).addEventListener("click", (e) => {
       const b = e.target.closest("[data-sit]");
@@ -340,6 +483,23 @@ export async function renderShipment(link, alvo, ctx) {
     });
     let tmp;
     $("#shpBusca", alvo).addEventListener("input", (e) => { clearTimeout(tmp); tmp = setTimeout(() => { filtros.busca = e.target.value; desenharTabela(); }, 250); });
+  }
+
+  // clique no navio: balão com o motivo da situação e as etapas da logística do contrato
+  function abrirLogistica(b) {
+    const p = popLogistica();
+    if (p.classList.contains("on") && p.dataset.c === b.dataset.c) { fecharLogistica(); return; }
+    const r = dados.exportacao.find((x) => x.contrato === b.dataset.c);
+    if (!r) return;
+    fecharLogistica();
+    const quando = logi.carga ? new Date(logi.carga).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    p.innerHTML = htmlSituacao(situacaoLogistica(r, logi.contratos?.[r.contrato] ?? [], dados.hoje), dados.hoje)
+      + `<p class="shp-pop-fonte">Logística do Digisul${quando ? ` (sincronizada em ${esc(quando)})` : ""}.</p>`;
+    p.dataset.c = r.contrato;
+    p.classList.add("on");
+    b.classList.add("aberto");
+    b.setAttribute("aria-expanded", "true");
+    posicionarPop(p, b);
   }
 
   // balão ao passar o mouse (ou focar) no nome da coluna; fica no body para não ser cortado pela rolagem
@@ -415,6 +575,8 @@ export async function renderShipment(link, alvo, ctx) {
 
   let visiveis = [];
   function desenharTabela() {
+    resumo = resumirMudancas(mud?.lista, desdeMud());
+    desenharSaidas();
     // os cards contam sobre os demais filtros; o card escolhido só recorta a tabela
     const base = linhasFiltradas();
     const sit = SITUACOES[filtros.situacao];
@@ -423,6 +585,7 @@ export async function renderShipment(link, alvo, ctx) {
     const semGuia = base.filter(SITUACOES.none);
     const semana = base.filter(SITUACOES.week);
     const comAviso = base.filter(SITUACOES.alert);
+    const mudaram = base.filter(SITUACOES.changed);
     const kpi = (chave, tit, v, s, tom = "") => {
       const on = (filtros.situacao || "") === chave;
       return `<button type="button" class="pos-kpi ${tom ? `pos-kpi-${tom}` : ""} ${on ? "on" : ""}" data-sit="${chave}" aria-pressed="${on}"
@@ -433,7 +596,8 @@ export async function renderShipment(link, alvo, ctx) {
       ${kpi("", "Contracts to ship", fmtN(base.length), `${fmtN(sacasDe(base))} ${t("bags")}`)}
       ${kpi("none", "No order yet", fmtN(semGuia.length), `${fmtN(sacasDe(semGuia))} ${t("bags")}`)}
       ${kpi("week", "Loading within 7 days, no order", fmtN(semana.length), t("contracts"), semana.length ? "alerta" : "")}
-      ${kpi("alert", "Checks to look at", fmtN(comAviso.length), t("contracts"), comAviso.length ? "alerta" : "")}`;
+      ${kpi("alert", "Checks to look at", fmtN(comAviso.length), t("contracts"), comAviso.length ? "alerta" : "")}
+      ${mud ? kpi("changed", "Changed in Digisul", fmtN(mudaram.length), esc(t(PERIODOS[filtros.mudou]))) : ""}`;
 
     if (!visiveis.length) { $("#shpTabela", alvo).innerHTML = `<p class="muted qa-vazio">Nothing for this selection.</p>`; return; }
     $("#shpTabela", alvo).innerHTML = `<table class="shp-tab"><thead><tr>${COLS.map(([k, rot, tipo]) =>
@@ -442,10 +606,22 @@ export async function renderShipment(link, alvo, ctx) {
       <tfoot><tr>${COLS.map(([k], i) => `<td class="${k === "sacas" || k === "peso" || k === "containers" ? "num" : ""} shp-c-${k}">${i === 0 ? "Total" : ["sacas", "peso", "containers"].includes(k) ? esc(fmtN(visiveis.reduce((s, x) => s + (x.r[k] ?? 0), 0))) : ""}</td>`).join("")}</tr></tfoot></table>`;
   }
 
+  // contratos a embarcar que sumiram do Digisul no período (renomeados, divididos ou cancelados):
+  // o que foi digitado neles não aparece mais na tabela, então fica avisado aqui
+  function desenharSaidas() {
+    const caixa = $("#shpSaiu", alvo);
+    if (!caixa) return;
+    const sairam = [...resumo].filter(([, c]) => c.saiu).map(([k]) => k).sort();
+    if (!sairam.length) { caixa.innerHTML = ""; return; }
+    const item = (k) => { const e = edicoes.get(k); const d = [e?.guia, e?.obs].filter(Boolean).join(" · "); return `<strong>${esc(k)}</strong>${d ? ` <span class="muted">(${esc(cortar(d, 50))})</span>` : ""}`; };
+    caixa.innerHTML = `<div class="aviso-inline alerta shp-saiu">${icon("info")}<span>${esc(t("Left the Digisul list in this period (renamed, split or cancelled):"))} ${sairam.map(item).join(", ")}</span></div>`;
+  }
+
   function linhaHtml({ r, a }) {
     const e = edicoes.get(r.contrato) ?? {};
     const quem = e.atualizado_em ? t("Changed by {p} {q}", { p: e.atualizado_por ?? "?", q: tempoRelativo(e.atualizado_em) }) : "";
     const atras = r.prev_carga && r.prev_carga < dados.hoje;
+    const mc = resumo.get(r.contrato);
     return `<tr data-c="${esc(r.contrato)}" class="${atras ? "shp-atras" : ""}">${COLS.map(([k, , tipo]) => {
       if (tipo === "ed") {
         const campo = CAMPO[k];
@@ -459,8 +635,23 @@ export async function renderShipment(link, alvo, ctx) {
       if (tipo === "check") return `<td class="shp-check">${celCheck(a)}</td>`;
       const v = fmtCel(r[k], tipo);
       const longo = k === "qualidade" || k === "cliente";
-      return `<td class="${NUM.has(tipo) ? "num" : ""} shp-c-${k}" ${longo && v ? `title="${esc(v)}"` : ""}>${esc(longo ? cortar(v, k === "cliente" ? 30 : 60) : v)}</td>`;
+      const x = mc?.campos.get(k);
+      const antes = x ? t("Before: {v} (changed {d})", { v: (k === "qualidade" ? cortar(x.de ?? "", 80) : fmtCel(x.de, tipo)) || t("(empty)"), d: diaMes(x.em) }) : "";
+      const titulo = [antes, longo ? v : ""].filter(Boolean).join("\n");
+      const selo = k === "contrato" ? seloMudancas(mc) : "";
+      // navio: botão que abre o balão da logística (em que ponto está o embarque)
+      const conteudo = k === "navio" && logi
+        ? `<button type="button" class="shp-nav" data-c="${esc(r.contrato)}" aria-haspopup="dialog" aria-expanded="false">${esc(v || "—")}</button>`
+        : esc(longo ? cortar(v, k === "cliente" ? 30 : 60) : v);
+      return `<td class="${NUM.has(tipo) ? "num" : ""} shp-c-${k} ${x ? "shp-mudou" : ""}" ${titulo ? `title="${esc(titulo)}"` : ""}>${conteudo}${selo}</td>`;
     }).join("")}</tr>`;
+  }
+  // ao lado do contrato: "New" se entrou na lista no período; senão quantos campos mudaram
+  function seloMudancas(mc) {
+    if (!mc) return "";
+    const txt = esc(textoMudancas(mc));
+    if (mc.novo) return ` <span class="shp-selo shp-selo-novo" title="${txt}">${esc(t("New"))}</span>`;
+    return mc.campos.size ? ` <span class="shp-selo" title="${txt}">${mc.campos.size}</span>` : "";
   }
 
   // atualiza só as células calculadas (os campos não perdem o foco)
@@ -544,11 +735,12 @@ export async function renderShipment(link, alvo, ctx) {
     try {
       const XLSX = await carregarXlsx();
       const uso = usoDasGuias(dados.exportacao, edicoes, ix);
-      const cab = COLS.map(([, rot]) => t(rot));
+      const comMud = !!mud;
+      const cab = [...COLS.map(([, rot]) => t(rot)), ...(comMud ? [`${t("Changes in Digisul")} (${t(PERIODOS[filtros.mudou])})`] : [])];
       const linhas = visiveis.map(({ r }) => {
         const e = edicoes.get(r.contrato) ?? {};
         const a = analisar(r, e, ix, { hoje: dados.hoje, uso });
-        return COLS.map(([k, , tipo]) => {
+        const cel = COLS.map(([k, , tipo]) => {
           if (tipo === "ed") return e[CAMPO[k]] ?? "";
           if (tipo === "check") return a.avisos.map((x) => x.txt).join("; ");
           const v = r[k];
@@ -556,10 +748,11 @@ export async function renderShipment(link, alvo, ctx) {
           if ((tipo === "d" || tipo === "m") && ehData(v)) return new Date(v + "T12:00:00");
           return v;
         });
+        return comMud ? [...cel, textoMudancas(resumo.get(r.contrato)).replace(/\n/g, "; ")] : cel;
       });
       const ws = XLSX.utils.aoa_to_sheet([cab, ...linhas], { cellDates: true, dateNF: "dd/mm/yyyy" });
       ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: linhas.length, c: cab.length - 1 } }) };
-      ws["!cols"] = COLS.map(([k]) => ({ wch: { cliente: 30, qualidade: 50, obs: 30, _check: 40 }[k] ?? 14 }));
+      ws["!cols"] = [...COLS.map(([k]) => ({ wch: { cliente: 30, qualidade: 50, obs: 30, _check: 40 }[k] ?? 14 })), ...(comMud ? [{ wch: 60 }] : [])];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, "Shipment");
       XLSX.writeFile(wb, `Shipment ${dados.hoje}.xlsx`);

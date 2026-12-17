@@ -607,6 +607,31 @@ async function criarApiSupabase() {
       if (error) throw new Error(erroShipment(error.message));
       return data;
     },
+    // o que mudou no Digisul desde `desde` (ISO), gravado pelo gatilho da seção 44 a cada retrato novo.
+    // { lista: [{ contrato, campo, de, para, detectado_em }], inicio: 1º registro do histórico }
+    // null = histórico ainda não instalado no banco
+    async shipmentMudancas(desde) {
+      const lista = [];
+      for (let de = 0; ; de += 1000) { // o PostgREST devolve no máximo 1000 por vez
+        const { data, error } = await sb.from("bi_shipment_mudancas").select("contrato, campo, de, para, detectado_em")
+          .gte("detectado_em", desde).order("id").range(de, de + 999);
+        if (error) {
+          if (/bi_shipment_mudancas|schema cache|does not exist/i.test(error.message)) return null;
+          throw new Error(erroShipment(error.message));
+        }
+        lista.push(...data);
+        if (data.length < 1000) break;
+      }
+      const { data: pri } = await sb.from("bi_shipment_mudancas").select("detectado_em").order("id").limit(1);
+      return { lista, inicio: pri?.[0]?.detectado_em ?? null };
+    },
+    // logística de cada contrato (balão do navio): { carga, contratos: { "BRAS-…": [{ booking, navio, … }] } }
+    // vem do último sync da Position (seção 45); null = sem acesso ou função não instalada
+    async shipmentLogistica() {
+      const { data, error } = await sb.rpc("bi_shipment_logistica");
+      if (error) return null;
+      return data;
+    },
     // quem salvou e quando vêm do banco (gatilho); aceita um registro ou uma lista (importação).
     // Só grava os campos presentes em cada registro: campo ausente fica como está no banco
     // (nunca vira null). No upsert em lote o PostgREST usa a união das chaves e põe null
