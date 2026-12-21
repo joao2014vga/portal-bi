@@ -71,17 +71,16 @@ const CSS = `
   #contratos tr.grupo td { background: var(--suave); cursor: pointer; padding-top: 7px; padding-bottom: 7px; font-size: 13px; }
   #contratos tr.grupo:hover td, #contratos tr.grupo.aberto td { background: var(--suave-2); }
   #contratos tr.grupo td.n { font-weight: 700; }
-  .g-cab { display: flex; align-items: center; gap: 10px; }
+  .g-cab { display: grid; grid-template-columns: 18px 56px 100px 82px 96px 96px auto; align-items: center; gap: 8px; }
+  .g-cab .pill { justify-self: start; }
   .g-seta { display: inline-grid; place-items: center; width: 18px; height: 18px; color: var(--verde-2); font-size: 10px; transition: transform .15s; }
   tr.grupo.aberto .g-seta { transform: rotate(90deg); }
-  .g-mes { font-weight: 700; font-size: 14px; min-width: 58px; }
+  .g-mes { font-weight: 700; font-size: 14px; }
   .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--sup, #fff); border: 1px solid var(--borda, #dde8e2); color: var(--texto-2, #5a7a69); }
   .pill.exp { color: var(--azul); border-color: #cfe0f5; background: var(--azul-bg); }
   .pill.dom { color: var(--alerta); border-color: #f2dcb3; background: var(--alerta-bg); }
   .pill.cmp { color: #6a3fa0; border-color: #ddcff0; background: #f4eefb; }
-  .g-net { font-size: 12px; font-weight: 700; color: var(--ok); }
-  .g-net.neg { color: var(--erro); }
-  .g-cmp { font-size: 11.5px; color: #6a3fa0; font-weight: 600; }
+  .g-cmp { font-size: 11.5px; color: #6a3fa0; font-weight: 600; font-variant-numeric: tabular-nums; }
   .g-fix { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--texto-2, #5a7a69); font-weight: 600; }
   #contratos tr.item td:first-child { padding-left: 34px; }
   thead th { position: sticky; top: 0; z-index: 2; background: var(--verde); color: #fff; font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; }
@@ -183,8 +182,6 @@ const DICAS = {
   "To receive": ["A receber", "Compra dentro do prazo de entrega."],
   "Bags to receive": ["Sacas a receber", "Saldo a receber das compras, em sacas de 60 kg."],
   "Purchase bags": ["Sacas compra", "Sacas a receber das compras."],
-  "Net": ["Saldo", "Compras a receber menos vendas a entregar. Positivo: comprado (sobra café); negativo: vendido (falta café)."],
-  "Net (buy − sell)": ["Saldo (compra − venda)", "Compras a receber menos vendas a entregar. Positivo: comprado (sobra café); negativo: vendido (falta café)."],
   "Avg diff purchase": ["Diferencial médio compras", "Média ponderada pelas sacas."],
   "Sales bags": ["Sacas venda", "Exportação + mercado interno."],
   "Fixed": ["Fixado", "Preço totalmente fixado na bolsa. Nos totais, inclui as vendas internas de preço fixo."],
@@ -298,7 +295,6 @@ const ehCompra = (r) => r.mk === "Purchase";
 // lado que forma os totais: as vendas; sem nenhuma venda no filtro (só compras), as compras.
 // `todos` = a lista filtrada inteira, para um mês só de compras não trocar de lado no meio da tabela
 const lado = (g, todos = g) => (todos.some((r) => !ehCompra(r)) ? g.filter((r) => !ehCompra(r)) : g);
-const saldoTxt = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${n0(Math.abs(v))}`;
 const soma = (l, f) => l.reduce((s, r) => s + (Number(typeof f === "function" ? f(r) : r[f]) || 0), 0);
 const diffMedio = (l) => { const c = l.filter((r) => r.dif != null && r.sc); const q = soma(c, "sc"); return q ? soma(c, (r) => r.dif * r.sc) / q : null; };
 const naturais = (a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true, sensitivity: "base" });
@@ -397,7 +393,7 @@ export async function renderEntregas(link, alvo, ctx) {
     <section class="card">
       <div class="linha-topo"><h2>Summary by month</h2><span class="muted" style="font-size:12px">Click a month to filter (you can pick several).</span></div>
       <div class="tab-wrap" style="max-height:none"><table id="resumo"></table></div>
-      <p class="nota">Average diff weighted by bags. Export: price and diff in cts/lb. Domestic and purchases: price in R$/bag. "Fixed" includes fixed-price contracts${BASE.compras ? "; fixed, unfixed and lots are of the sales (of the purchases when only purchases are filtered). Net = purchases to receive − sales to deliver" : ""}.</p>
+      <p class="nota">Average diff weighted by bags. Export: price and diff in cts/lb. Domestic and purchases: price in R$/bag. "Fixed" includes fixed-price contracts${BASE.compras ? "; fixed, unfixed and lots are of the sales (of the purchases when only purchases are filtered)" : ""}.</p>
     </section>
     <div class="dica" id="dica" role="tooltip"></div>
     <div class="pop" id="pop" role="dialog" aria-label="Situação do contrato"></div>`;
@@ -643,15 +639,15 @@ export async function renderEntregas(link, alvo, ctx) {
       const gl = lado(g, l);
       const qv = soma(ex, "sc") + soma(it, "sc"), qc = soma(cp, "sc");
       const q = soma(gl, "sc"), fx = soma(gl.filter(ehFixado), "sc"), pct = q ? fx / q : 0;
-      const dE = diffMedio(ex), dI = diffMedio(it), dC = diffMedio(cp), net = qc - qv;
+      const dE = diffMedio(ex), dI = diffMedio(it), dC = diffMedio(cp);
       const dif = (v) => `<td class="n${v < 0 ? " neg" : ""}">${v == null ? "" : n2(v)}</td>`;
       return `<tr${attrs}><td>${rot}</td><td class="n">${g.length}</td><td class="n">${n0(soma(ex, "sc"))}</td><td class="n">${n0(soma(it, "sc"))}</td><td class="n">${n0(qv)}</td>
-        ${temCompras ? `<td class="n">${n0(qc)}</td><td class="n${net < 0 ? " neg" : ""}">${saldoTxt(net)}</td>` : ""}
+        ${temCompras ? `<td class="n">${n0(qc)}</td>` : ""}
         <td class="n">${n0(fx)}</td><td class="n">${n0(soma(gl.filter((r) => r.fix === "Unfixed"), "sc"))}</td><td><span class="barra"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>${Math.round(pct * 100)}%</td>
         <td class="n">${n2(soma(gl, "la"))}</td>${dif(dE)}${dif(dI)}${temCompras ? dif(dC) : ""}
         <td class="n">${g.filter((r) => r.pf != null).length}</td><td class="n">${g.filter((r) => r.sit === "Late").length || ""}</td></tr>`;
     };
-    return `<thead><tr><th>Month</th><th class="n">Contracts</th><th class="n">Export bags</th><th class="n">Domestic bags</th><th class="n">${temCompras ? "Sales bags" : "Total bags"}</th>${temCompras ? `<th class="n">Purchase bags</th><th class="n">Net</th>` : ""}<th class="n">Fixed (bags)</th><th class="n">Unfixed (bags)</th><th>% fixed</th><th class="n">Lots to fix</th><th class="n">Avg diff export</th><th class="n">Avg diff domestic</th>${temCompras ? `<th class="n">Avg diff purchase</th>` : ""}<th class="n">Priced</th><th class="n">Late</th></tr></thead>
+    return `<thead><tr><th>Month</th><th class="n">Contracts</th><th class="n">Export bags</th><th class="n">Domestic bags</th><th class="n">${temCompras ? "Sales bags" : "Total bags"}</th>${temCompras ? `<th class="n">Purchase bags</th>` : ""}<th class="n">Fixed (bags)</th><th class="n">Unfixed (bags)</th><th>% fixed</th><th class="n">Lots to fix</th><th class="n">Avg diff export</th><th class="n">Avg diff domestic</th>${temCompras ? `<th class="n">Avg diff purchase</th>` : ""}<th class="n">Priced</th><th class="n">Late</th></tr></thead>
       <tbody>${meses.map((m) => linha(rotMes(m), l.filter((r) => r.mes === m), ` data-mes="${m}"${estado.sel.mes.has(m) ? ' class="sel"' : ""}`)).join("")}</tbody>
       <tfoot>${linha("Total", l)}</tfoot>`;
   };
@@ -697,11 +693,11 @@ export async function renderEntregas(link, alvo, ctx) {
       const gl = lado(g, l), cps = g.filter(ehCompra), comVendas = l.some((r) => !ehCompra(r));
       const q = soma(gl, "sc"), pct = q ? soma(gl.filter(ehFixado), "sc") / q : 0;
       const ex = g.filter((r) => r.mk === "Export").length, it = g.filter((r) => r.mk === "Domestic").length, cp = cps.length;
-      const qc = soma(cps, "sc"), net = qc - soma(g.filter((r) => !ehCompra(r)), "sc");
+      const qc = soma(cps, "sc");
       const cab = `<tr class="grupo${aberto ? " aberto" : ""}" data-grupo="${m}"><td colspan="${iSacas}"><div class="g-cab">
           <span class="g-seta">▶</span><span class="g-mes">${rotMes(m)}</span>
-          <span class="pill">${plural(g.length, "Contract")}</span>${ex ? `<span class="pill exp">${n0(ex)} Export</span>` : ""}${it ? `<span class="pill dom">${n0(it)} Domestic</span>` : ""}${cp ? `<span class="pill cmp">${n0(cp)} Purchase</span>` : ""}
-          ${cp && comVendas ? `<span class="g-cmp">${n0(qc)} bags to receive</span><span class="g-net${net < 0 ? " neg" : ""}" title="Net (buy − sell)">Net ${saldoTxt(net)}</span>` : ""}</div></td>
+          <span class="pill">${plural(g.length, "Contract")}</span>${ex ? `<span class="pill exp">${n0(ex)} Export</span>` : "<span></span>"}${it ? `<span class="pill dom">${n0(it)} Domestic</span>` : "<span></span>"}
+          ${temCompras ? `${cp ? `<span class="pill cmp">${n0(cp)} Purchase</span>` : "<span></span>"}<span class="g-cmp">${cp && comVendas ? `${n0(qc)} bags to receive` : ""}</span>` : ""}</div></td>
         ${COLS.slice(iSacas).map((c) => c.k === "fix" ? `<td><span class="g-fix"><span class="barra"><i style="width:${(pct * 100).toFixed(1)}%"></i></span>${Math.round(pct * 100)}% Fixed</span></td>`
           : c.soma ? `<td class="n">${c.n ? n2(soma(gl, c.k)) : n0(soma(gl, c.k))}</td>` : "<td></td>").join("")}</tr>`;
       return cab + (aberto ? ordenar(g).map((r) => `<tr class="item">${COLS.map((c) => celula(c, r)).join("")}</tr>`).join("") : "");
@@ -750,7 +746,6 @@ export async function renderEntregas(link, alvo, ctx) {
       ["Bags to deliver", n0(qv), `${n0(soma(ex, "sc"))} export · ${n0(soma(it, "sc"))} domestic`],
       ...(temCompras ? [
         ["Bags to receive", n0(qc), qc ? `${cp.length} purchases · ${Math.round((fxC / qc) * 100)}% fixed` : "no purchases in the filter"],
-        ["Net (buy − sell)", saldoTxt(qc - qv), qc - qv > 0 ? "long: more to receive than to deliver" : qc - qv < 0 ? "short: more to deliver than to receive" : "even"],
       ] : []),
       [lv === l || !cp.length ? "Fixed" : "Fixed (sales)", n0(fx), qLado ? `${Math.round((fx / qLado) * 100)}% of bags` : ""],
       [lv === l || !cp.length ? "Unfixed" : "Unfixed (sales)", n0(af), `${n2(soma(lv, "la"))} lots to fix`],
