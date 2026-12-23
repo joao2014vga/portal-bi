@@ -2865,9 +2865,9 @@ revoke all on function public.bi_shipment_marca_data() from public, anon, authen
 --   mk 'Exportação'  expsales + comercial + cert_vendas + logística, com saldo a embarcar;
 --   mk 'Interno'     intsales + vendas_internas, com saldo a entregar;
 --   mk 'Compra'      purchases com saldo a receber (a_entregar >= 5: abaixo disso o Digisul/Power BI
---                    já considera entregue) — SÓ para quem também tem
---                    o card do Dashboard Purchases (portal:position-purchasing): as compras são
---                    confidenciais e nem todo mundo das vendas as vê. `compras` diz se vieram.
+--                    já considera entregue), para todos que têm este card (até 22/12/2026 só vinham
+--                    para quem também tinha o Dashboard Purchases). O Dashboard Purchases em si
+--                    continua com acesso próprio. `compras` diz se vieram.
 -- Pode rodar de novo.
 -- =====================================================================
 create or replace function public.bi_sales_delivery()
@@ -2875,7 +2875,7 @@ returns jsonb
 language sql stable security definer set search_path = public
 as $function$
 with ok as (select public.bi_ve_painel('portal:sales-delivery') v),
-okc as (select (select v from ok) and public.bi_ve_painel('portal:position-purchasing') v),
+okc as (select v from ok),
 e as (select r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='expsales'),
 co as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='comercial'),
 ce as (select distinct on (r->>'contrato') r->>'contrato' c, r from bi_position_detalhe, jsonb_array_elements(linhas) r, ok where ok.v and fonte='api' and tipo='cert_vendas'),

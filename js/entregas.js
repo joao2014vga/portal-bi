@@ -1,12 +1,12 @@
 // Export & Domestic Sales: página nativa do portal (card portal:sales-delivery).
 //
 // Tudo o que falta entregar das vendas, exportação e mercado interno, contrato a contrato — e,
-// para quem também tem o Dashboard Purchases, as compras que faltam receber (mercado "Purchase"):
+// junto, as compras que faltam receber (mercado "Purchase"):
 //   - dados: função bi_sales_delivery (Supabase, seção 48), montada do último sync do Digisul (fonte 'api'):
 //     expsales + comercial + cert_vendas + logística (exportação), intsales + vendas_internas (interno)
-//     e purchases (compras); a função só devolve para quem tem o card, e as compras só com o outro card;
+//     e purchases (compras); a função só devolve para quem tem o card (com as compras junto);
 //   - totais da tabela (sacas, % fixado, lotes) são das vendas; as compras aparecem na etiqueta do mês
-//     com as sacas a receber e o saldo (compra − venda). Filtrando só compras, os totais viram das compras;
+//     com as sacas a receber. Filtrando só compras, os totais viram das compras;
 //   - corretores: /api/corretores do brascof-api (Dashboard Brokers). Só aparecem para quem tem
 //     o card do Dashboard Brokers; para os demais a coluna e o filtro de corretor não existem;
 //   - cliente final agrupado com a mesma regra do Dashboard Sales (que segue o Power BI).
@@ -147,7 +147,7 @@ const DICAS = {
   "Shipment": ["Embarque", "Exportação: mês de embarque do contrato. Mercado interno e compras: data prevista de entrega, dentro do mês."],
   "Shipment month": ["Mês de embarque", "Exportação: mês de embarque. Mercado interno e compras: mês da data prevista de entrega."],
   "Month": ["Mês", "Mês de embarque (exportação) ou de entrega (mercado interno e compras)."],
-  "Market": ["Mercado", "Exportação, mercado interno ou compra (para quem vê o Dashboard Purchases)."],
+  "Market": ["Mercado", "Exportação, mercado interno ou compra."],
   "Contract": ["Contrato", "Número do contrato de venda no Digisul."],
   "Contracts": ["Contratos", "Quantidade de contratos de venda com saldo a entregar."],
   "Issue date": ["Emissão", "Data de emissão do contrato."],
@@ -177,7 +177,7 @@ const DICAS = {
   "Quality": ["Qualidade", "Descrição da qualidade do contrato."],
   "Broker": ["Corretor", "Corretor do contrato no Digisul. Só aparece para quem tem acesso ao Dashboard Brokers."],
   "Client / Supplier": ["Cliente / Fornecedor", "Vendas: quem compra da Brascof (importador ou cliente). Compras: o fornecedor."],
-  "Purchase": ["Compra", "Compra com saldo a receber. Só aparece para quem tem acesso ao Dashboard Purchases."],
+  "Purchase": ["Compra", "Compra com saldo a receber."],
   "Purchases": ["Compras", "Contratos de compra com saldo a receber."],
   "To receive": ["A receber", "Compra dentro do prazo de entrega."],
   "Bags to receive": ["Sacas a receber", "Saldo a receber das compras, em sacas de 60 kg."],
@@ -486,7 +486,7 @@ export async function renderEntregas(link, alvo, ctx) {
       + (corretoresStatus === "loading" ? " · loading brokers…" : corretores ? ` · brokers as of ${corretoresQuando}` : "");
   };
 
-  // compras: só vêm para quem também tem o Dashboard Purchases
+  // compras: vêm para todos que têm o card
   const temCompras = D.some(ehCompra);
   const ROT_CLI = temCompras ? "Client / Supplier" : "Client / Importer";
   let FILTROS, COLS;
