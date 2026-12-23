@@ -291,6 +291,12 @@ const certificacoes = (c) => {
   const l = String(c || "").split(/[|,\/]/).map((x) => x.split(" - ")[0].trim()).filter(Boolean).map((x) => (x === "RAINFOREST" ? "RAINFOREST ALIANCE" : x));
   return l.length ? [...new Set(l)] : ["—"];
 };
+// peneira da compra vem com a composição: "14/16-70.00%,GRINDERS 12 UP-30.00%" → "14/16" e "GRINDERS 12 UP",
+// as mesmas opções das vendas (o "/" faz parte do nome da peneira)
+const peneiras = (p) => {
+  const l = String(p || "").split(",").map((x) => x.trim().replace(/\s*-\s*\d+([.,]\d+)?%$/, "")).filter(Boolean);
+  return l.length ? [...new Set(l)] : ["—"];
+};
 // "BRV-0002/24\A" e "BRV-0002/24A" são o mesmo contrato (a mesma chave do brascof-api)
 const chaveCtr = (c) => String(c || "").trim().toUpperCase().replace(/\\/g, "");
 
@@ -514,7 +520,7 @@ export async function renderEntregas(link, alvo, ctx, anterior = null) {
       { k: "cf", rot: "End client", val: (r) => r.cf },
       ...(temCorretor ? [{ k: "cor", rot: "Broker", multi: true, val: (r) => (r.cors && r.cors.length ? r.cors : ["No broker"]) }] : []),
       { k: "pd", rot: "Grade", val: (r) => r.pd || "—", ord: naturais },
-      { k: "pn", rot: "Screen size", val: (r) => r.pn || "—", ord: naturais },
+      { k: "pn", rot: "Screen size", multi: true, val: (r) => peneiras(r.pn), ord: naturais },
       { k: "fix", rot: "Fixation", val: (r) => r.fix, ord: (a, b) => ORDEM_FIX.indexOf(a) - ORDEM_FIX.indexOf(b) },
       { k: "op", rot: "Fixation option", val: (r) => r.op || "—" },
       { k: "fmk", rot: "Futures month", val: (r) => r.fmk, fmt: rotMes, ord: (a, b) => (a < b ? -1 : 1) },
