@@ -14,6 +14,8 @@
 // filtros de seleção múltipla, resumo por mês e CSV.
 // A página fica num Shadow DOM: o CSS dela não mexe no do portal (e vice-versa); as cores de
 // fundo, borda e texto vêm das variáveis do portal (tema claro e escuro).
+import { toast } from "./ui.js";
+
 export const ehPainelEntregas = (link) => link === "portal:sales-delivery";
 
 const CSS = `
@@ -50,6 +52,9 @@ const CSS = `
   .busca input { height: 34px; width: 240px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; padding: 0 10px; font: inherit; }
   .btn { height: 34px; padding: 0 14px; border: 1px solid var(--borda, #dde8e2); border-radius: 8px; background: var(--sup, #fff); font: inherit; cursor: pointer; color: inherit; }
   .btn:hover { background: var(--suave); }
+  .btn:disabled { opacity: .6; cursor: default; }
+  .btn-ref { height: 28px; padding: 0 12px; font-size: 12.5px; color: var(--texto, #1b2e22); }
+  .btn-ref::before { content: "↻"; margin-right: 6px; font-weight: 700; }
   .btn-pri { background: var(--verde); color: #fff; border-color: var(--verde); }
   .btn-pri:hover { background: var(--verde-2); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
@@ -143,6 +148,7 @@ const CSS = `
 
 // balão em português: termo em inglês da tela → [termo em português, explicação]
 const DICAS = {
+  "Refresh": ["Atualizar", "Busca os dados do Digisul agora. Leva até um minuto e atualiza os contratos para todos. Só administrador."],
   // colunas, filtros e indicadores
   "Shipment": ["Embarque", "Exportação: mês de embarque do contrato. Mercado interno e compras: data prevista de entrega, dentro do mês."],
   "Shipment month": ["Mês de embarque", "Exportação: mês de embarque. Mercado interno e compras: mês da data prevista de entrega."],
@@ -279,6 +285,12 @@ function rotFix(s) {
   if (x.includes("preço fixo")) return "Fixed price";
   return s;
 }
+// um contrato pode ter várias certificações, com ou sem o DGS: "RAINFOREST ALIANCE - DGS-1 | EUDR - DGS-2",
+// "RAINFOREST ALIANCE,EUDR", "RAINFOREST / EUDR" → cada uma vira uma opção do filtro
+const certificacoes = (c) => {
+  const l = String(c || "").split(/[|,\/]/).map((x) => x.split(" - ")[0].trim()).filter(Boolean).map((x) => (x === "RAINFOREST" ? "RAINFOREST ALIANCE" : x));
+  return l.length ? [...new Set(l)] : ["—"];
+};
 // "BRV-0002/24\A" e "BRV-0002/24A" são o mesmo contrato (a mesma chave do brascof-api)
 const chaveCtr = (c) => String(c || "").trim().toUpperCase().replace(/\\/g, "");
 
@@ -365,14 +377,17 @@ export function htmlSituacao(r, hoje) {
     <h4>Em que ponto está</h4>${ponto}`;
 }
 
-export async function renderEntregas(link, alvo, ctx) {
-  alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> Loading sales from Digisul…</div>`;
-  let BASE;
-  try {
-    BASE = await ctx.api.vendasAEntregar();
-  } catch (e) {
-    alvo.innerHTML = `<div class="vazio"><h3>Sales are not available</h3><p>${esc(e.message)}</p></div>`;
-    return;
+// `anterior` = { base, estado }: redesenho depois do Refresh, com os dados novos e os filtros de antes
+export async function renderEntregas(link, alvo, ctx, anterior = null) {
+  let BASE = anterior?.base;
+  if (!BASE) {
+    alvo.innerHTML = `<div class="pos-carregando"><span class="spinner"></span> Loading sales from Digisul…</div>`;
+    try {
+      BASE = await ctx.api.vendasAEntregar();
+    } catch (e) {
+      alvo.innerHTML = `<div class="vazio"><h3>Sales are not available</h3><p>${esc(e.message)}</p></div>`;
+      return;
+    }
   }
 
   const host = document.createElement("div");
@@ -380,7 +395,7 @@ export async function renderEntregas(link, alvo, ctx) {
   alvo.appendChild(host);
   const root = host.attachShadow({ mode: "open" });
   root.innerHTML = `<style>${CSS}</style>
-    <div class="fonte" id="fonte"></div>
+    <div class="fonte"><span id="fonte"></span>${ctx.admin ? `<button class="btn btn-ref" id="refresh" type="button">Refresh</button>` : ""}</div>
     <section class="card"><div class="filtros" id="filtros"></div><div class="chips" id="chips"></div></section>
     <section class="kpis" id="kpis"></section>
     <section class="card">
@@ -504,7 +519,7 @@ export async function renderEntregas(link, alvo, ctx) {
       { k: "op", rot: "Fixation option", val: (r) => r.op || "—" },
       { k: "fmk", rot: "Futures month", val: (r) => r.fmk, fmt: rotMes, ord: (a, b) => (a < b ? -1 : 1) },
       { k: "sit", rot: "Status", val: (r) => r.sit, ord: (a, b) => ORDEM_SIT.indexOf(a) - ORDEM_SIT.indexOf(b) },
-      { k: "cert", rot: "Certification", val: (r) => (r.cert ? r.cert.split(" - ")[0] : "—") },
+      { k: "cert", rot: "Certification", multi: true, val: (r) => certificacoes(r.cert) },
     ];
     COLS = [
       { k: "emb", rot: "Shipment", v: (r) => r.emb, h: (r) => (r.mk === "Export" ? rotMes(r.mes) : dataBR(r.emb)), csv: (r) => dataBR(r.emb) },
@@ -537,7 +552,7 @@ export async function renderEntregas(link, alvo, ctx) {
     ];
   };
   definir();
-  const estado = { sel: Object.fromEntries([...FILTROS.map((f) => f.k), "cor"].map((k) => [k, new Set()])), busca: "", aberto: null, abertos: new Set(), ord: { col: "emb", desc: false } };
+  const estado = anterior?.estado ?? { sel: Object.fromEntries([...FILTROS.map((f) => f.k), "cor"].map((k) => [k, new Set()])), busca: "", aberto: null, abertos: new Set(), ord: { col: "emb", desc: false } };
 
   const valsDe = (f, r) => (f.multi ? f.val(r) : [f.val(r)]);
   const filtrar = (exceto = null) => {
@@ -760,6 +775,25 @@ export async function renderEntregas(link, alvo, ctx) {
   fonte();
   montarFiltros();
   atualizar();
+
+  // Refresh (só administrador; o brascof-api confere de novo): busca o Digisul agora, a mesma carga
+  // do Position que roda sozinha de 2 em 2 horas, e redesenha a página com os filtros como estavam
+  $id("refresh")?.addEventListener("click", async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    b.textContent = "Updating…";
+    try {
+      const r = await ctx.api.sincronizarPosition();
+      const base = await ctx.api.vendasAEntregar();
+      toast("Contracts updated from Digisul.");
+      (r?.avisos ?? []).forEach((a) => toast(a, "erro"));
+      if (host.isConnected) await renderEntregas(link, alvo, ctx, { base, estado });
+    } catch (e) {
+      toast(e.message, "erro");
+      b.disabled = false;
+      b.textContent = "Refresh";
+    }
+  });
 
   // corretores (Dashboard Brokers): venda ou compra + contrato → nomes. Sem acesso, segue sem eles.
   ctx.api.corretoresDigisul?.().then((j) => {

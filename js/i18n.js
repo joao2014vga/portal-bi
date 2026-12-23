@@ -415,6 +415,7 @@ const PT = {
   "sheet is enough.": ".",
   "Position of {n}/{n}/{n} updated from Digisul.": "Posição de {n}/{n}/{n} atualizada pelo Digisul.",
   "Position updated from Digisul.": "Posição atualizada pelo Digisul.",
+  "Contracts updated from Digisul.": "Contratos atualizados pelo Digisul.",
   "Futures updated: {n} trades. Recalculating from Digisul…": "Futuros atualizados: {n} operações. Recalculando pelo Digisul…",
   "Upload the full Position spreadsheet once before sending only the futures.": "Envie a planilha completa da posição uma vez antes de mandar só os futuros.",
   "Spreadsheet × Digisul API": "Planilha × API do Digisul",
