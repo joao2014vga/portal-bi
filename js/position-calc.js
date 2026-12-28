@@ -808,15 +808,37 @@ function expSales(a) {
   };
 }
 
-function purchases(a) {
+// Lotes de peso igual no mesmo contrato: a consulta de compras da API conta um só em "Entregue"
+// (ex.: dois lotes de 500 sc e entregue 500; a tela mostra 1.000).
+// Aqui fica a soma dos lotes em estoque dos contratos que têm lotes de peso repetido.
+function lotesRepetidos(estoque) {
+  const porContrato = new Map();
+  for (const a of estoque ?? []) {
+    const contrato = t(a.Contrato), sacas = z(a.Peso) / (z(a["Peso Padrao_Sc"]) || 60);
+    if (!contrato || !(sacas > 0)) continue;
+    if (!porContrato.has(contrato)) porContrato.set(contrato, []);
+    porContrato.get(contrato).push(sacas);
+  }
+  const out = new Map();
+  for (const [contrato, l] of porContrato) {
+    if (new Set(l.map(r2)).size < l.length) out.set(contrato, r2(l.reduce((s, x) => s + x, 0)));
+  }
+  return out;
+}
+
+function purchases(a, repetidos = null) {
   const aFixar = a.Fixacao === "A Fixar";
   const sacasT = r2(z(a.Sacas_Total_BC ?? a["Sacas Total"]));
   // entrega lançada direto como lote na filial: a consulta não soma em "Entregue", a tela sim.
   // Com nota de saída (Devoluções) a entrada foi estornada: vale o "A Entregar" do Digisul
   // (ex.: BRC-0503/26, entrada e saída de 1.280 sc — a tela mostra Entregue 0).
   const entregaPorLote = z(a.Entregue_sc) === 0 && !!a.Filial_do_Lote && z(a.Devoluoes_sc) === 0;
-  const entregue = entregaPorLote ? sacasT : r2(z(a.Entregue_sc));
-  const aEntregar = entregaPorLote ? 0 : r2(z(a.A_Entregar_BC));
+  // lotes de peso repetido somando mais que o "Entregue": vale a soma dos lotes (sem nota de saída)
+  const emLotes = repetidos?.get(t(a.Contrato)) ?? 0;
+  const faltouLote = !entregaPorLote && z(a.Devoluoes_sc) === 0 && emLotes > z(a.Entregue_sc) + 1;
+  const saldoApi = r2(z(a.A_Entregar_BC));
+  const entregue = entregaPorLote ? sacasT : faltouLote ? emLotes : r2(z(a.Entregue_sc));
+  const aEntregar = entregaPorLote ? 0 : faltouLote ? r2(sacasT - emLotes) : saldoApi;
   let qf, qaf, ql, lf, laf, status = null;
   if (aFixar) {
     qf = r2(z(a.Qtd_Fixada));
@@ -827,7 +849,7 @@ function purchases(a) {
     status = a.Status_Fixacao === "Totalmente Fixado" ? "Totalmente Fixado" : qf > 0 ? "Parcialmente Fixado" : "Pendente de Fixação";
   } else {
     // preço fixo: a tela traz o saldo a entregar como "fixado" enquanto houver saldo
-    qf = aEntregar !== 0 ? aEntregar : r2(z(a.Qtd_Fixada));
+    qf = faltouLote && saldoApi !== 0 ? saldoApi : aEntregar !== 0 ? aEntregar : r2(z(a.Qtd_Fixada));
     qaf = 0;
     const lote = sacasLote(a.Bolsa);
     ql = lf = lote ? Math.round(qf / lote) : 0;
@@ -941,8 +963,9 @@ export function logisticaDaApi(exportacao) {
 // As regras de quantidade e preço são as mesmas das abas Purchases e ExpSales acima.
 const paraIso = (s) => (s == null ? null : serialIso(s));
 export function certificadosDaApi(api) {
+  const repetidos = lotesRepetidos(api.estoque);
   const compras = (api.compras ?? []).map((a) => {
-    const p = purchases(a);
+    const p = purchases(a, repetidos);
     if (!p["Contrato"]) return null;
     return {
       contrato: p["Contrato"], fornecedor: p["Fornecedor"], cidade: t(a.Cidade_Fornecedor),
@@ -1503,8 +1526,9 @@ export function extrairFuturos(XLSX, wb) {
 
 // Linhas das abas base montadas a partir das consultas do Digisul
 export function basesDaApi(api) {
+  const repetidos = lotesRepetidos(api.estoque);
   const out = {};
-  for (const [nome, q] of Object.entries(CONSULTAS)) out[q.aba] = (api[nome] ?? []).map(q.linha);
+  for (const [nome, q] of Object.entries(CONSULTAS)) out[q.aba] = (api[nome] ?? []).map((a) => q.linha(a, nome === "compras" ? repetidos : undefined));
   return out;
 }
 
