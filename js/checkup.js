@@ -1,7 +1,7 @@
 // MTM check-up: página nativa do portal (card portal:checkup-mtm, categoria Utilities).
 //
 // Antes de montar a MTM, aponta os possíveis erros de lançamento no Digisul dos contratos
-// em aberto (e dos embarcados nos últimos 120 dias) de compra (BRC), venda interna (BRV) e
+// em aberto (e dos embarcados ou entregues nos últimos 120 dias) de compra (BRC), venda interna (BRV) e
 // exportação (BRAS/CON). Lê ao vivo pelo brascof-api (/api/checkup-mtm): corrigiu no Digisul,
 // clicou em "Update now", o alerta some. Só alerta — nada é gravado no Digisul.
 //
@@ -79,6 +79,8 @@ const vazio = (v) => { const n = N(v); return n == null || n === 0; };
 const nome = (k) => String(k ?? "").replace(/\\\\/g, "\\");
 const familia = (k) => String(k ?? "").trim().toUpperCase().replace(/\\+/g, "").replace(/^(.+\/\d{2})(?:-\d{1,3}|-?[A-Z]{1,2}\d{0,2})$/, "$1");
 const dt = (v) => { const n = N(v); return n && n > 20000 ? fmtData(serialIso(n)) : "—"; };
+// sem a data real da entrega no Digisul, a coluna traz a previsão: aí não mostra data
+const txtEntregue = (r) => (r._x?.Entrega ? `já entregue ${dt(r["Prev. de Entrega"])}` : "já entregue");
 const f2 = (v, d = 2) => (N(v) == null ? "—" : N(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const chaveCampo = (k) => String(k).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 // campo bruto do Digisul (em r._x) pelo nome normalizado: o primeiro teste que achar
@@ -221,8 +223,10 @@ function verificar(tipo, r, porContrato, statusFam) {
     if (status === "Totalmente Fixado" || (tipo !== "BRAS" && tipoPreco === "Fixado")) add("erro", "Fixação", `Marcado como ${status || "preço fixo"}, mas a Qtd. Fixada está em branco`);
     if (lf > 0.01) add("erro", "Fixação", `Lotes Fixado = ${f2(lf)} sem Qtd. Fixada`);
   }
-  if (sac != null && Math.abs(qf + qa - sac) > 1) add("aviso", "Fixação", `Qtd. Fixada (${fmtN(qf)}) + Qtd. a Fixar (${fmtN(qa)}) não bate com as sacas do contrato (${fmtN(sac)})`);
-  if (status === "Totalmente Fixado" && qa > 0.5) add("erro", "Fixação", `Totalmente Fixado, mas ainda tem ${fmtN(qa)} sacas a fixar`);
+  // compra já entregue: o peso real muda umas sacas do contrato, e no preço fixo a Qtd. Fixada vira o saldo a entregar
+  const folga = r._entregue ? Math.max(5, (sac ?? 0) * 0.005) : null;
+  if (sac != null && !(folga && tipoPreco === "Fixado") && Math.abs(qf + qa - sac) > (folga ?? 1)) add("aviso", "Fixação", `Qtd. Fixada (${fmtN(qf)}) + Qtd. a Fixar (${fmtN(qa)}) não bate com as sacas do contrato (${fmtN(sac)})`);
+  if (status === "Totalmente Fixado" && qa > (folga ?? 0.5)) add("erro", "Fixação", `Totalmente Fixado, mas ainda tem ${fmtN(qa)} sacas a fixar`);
   if (fixado && vazio(r[d.data])) add("aviso", "Fixação", "Fixado sem data de fixação");
   if (pendente && !vazio(r[d.data]) && tipo !== "BRAS") add("aviso", "Fixação", `Pendente de fixação, mas tem data de fixação (${dt(r[d.data])})`);
   if (status === "Totalmente Fixado" && N(r[d.lotesAFixar]) > 0.01) add("erro", "Fixação", `Totalmente Fixado, mas ainda tem ${f2(r[d.lotesAFixar])} lotes a fixar`);
@@ -303,7 +307,7 @@ function verificar(tipo, r, porContrato, statusFam) {
   }
 
   // ---- entregas e vencimento (operação do dia a dia: baixa de entrega pela qualidade/logística)
-  if (tipo === "BRC") {
+  if (tipo === "BRC" && !r._entregue) {
     const x = r._x || {};
     const tot = N(x.Sacas_Total_BC) ?? N(r["Sacas Total"]);
     const aEnt = N(x.A_Entregar_BC) ?? N(r["A Entregar BC"]) ?? 0;
@@ -344,10 +348,10 @@ function analisar(dados) {
     const porContrato = new Map(linhas.map((r) => [r.Contrato, r]));
     const statusFam = new Map();
     for (const r of linhas) if (r._aberto) { const f = familia(r.Contrato); statusFam.set(f, [...(statusFam.get(f) ?? []), r]); }
-    out[tipo] = linhas.filter((r) => r._aberto).map((r) => {
+    out[tipo] = linhas.filter((r) => r._aberto || r._entregue).map((r) => {
       const { p, pai } = verificar(tipo, r, porContrato, statusFam);
       const embarcado = tipo !== "BRC" && !(N(r[TIPOS[tipo].aberto]) > (tipo === "BRV" ? 1 : 0.5)) && N(r["Data Saída"]) ? r["Data Saída"] : null;
-      return { r, p, pai, embarcado, nivel: p.some((x) => x.s === "erro") ? 2 : p.length ? 1 : 0 };
+      return { r, p, pai, embarcado, entregue: !!r._entregue, nivel: p.some((x) => x.s === "erro") ? 2 : p.length ? 1 : 0 };
     });
   }
   return out;
@@ -374,7 +378,8 @@ export async function renderCheckup(link, alvo, ctx) {
   const desenhar = () => {
     const d = TIPOS[estado.tipo];
     // só os apontamentos da visão escolhida (e, se marcado, só os contratos lançados hoje)
-    const filtrar = (lst, visao = estado.visao, tipo = estado.tipo) => lst.map((x) => {
+    // compra já entregue só entra nos erros de lançamento: não há mais entrega para acompanhar
+    const filtrar = (lst, visao = estado.visao, tipo = estado.tipo) => lst.filter((x) => visao !== "ops" || !x.entregue).map((x) => {
       const daVisao = x.p.filter((y) => (visao === "ops") === CATS_OPS.has(y.c));
       const aceito = (y) => oks?.has(chaveOk(tipo, x.r.Contrato, y));
       const p = daVisao.filter((y) => !aceito(y)), ok = daVisao.filter(aceito);
@@ -383,7 +388,7 @@ export async function renderCheckup(link, alvo, ctx) {
     const todos = filtrar(res[estado.tipo]);
     const nAceitos = todos.reduce((s, x) => s + x.ok.length, 0);
     const erros = todos.filter((x) => x.nivel === 2).length, avisos = todos.filter((x) => x.nivel === 1).length;
-    const emb = todos.filter((x) => x.embarcado).length;
+    const emb = todos.filter((x) => x.embarcado).length, entr = todos.filter((x) => x.entregue).length;
     const cats = {};
     for (const x of todos) for (const c of new Set(x.p.map((y) => y.c))) cats[c] = (cats[c] ?? 0) + 1;
     const t = estado.busca.trim().toLowerCase();
@@ -393,7 +398,7 @@ export async function renderCheckup(link, alvo, ctx) {
     const col = (k) => ({ contrato: (x) => nome(x.r.Contrato), parceiro: (x) => x.r[d.parceiro] ?? "", sacas: (x) => N(x.r[d.sacas]) ?? 0,
       aberto: (x) => N(x.r[d.aberto]) ?? 0, nivel: (x) => x.nivel * 1000 + x.p.length })[k];
     if (estado.ord) { const f = col(estado.ord); lista = [...lista].sort((a, b) => (f(a) > f(b) ? 1 : f(a) < f(b) ? -1 : 0) * (estado.desc ? -1 : 1)); }
-    else lista = [...lista].sort((a, b) => b.nivel - a.nivel || nome(a.r.Contrato).localeCompare(nome(b.r.Contrato)));
+    else lista = [...lista].sort((a, b) => b.nivel - a.nivel || a.entregue - b.entregue || nome(a.r.Contrato).localeCompare(nome(b.r.Contrato)));
     const contTipo = (k) => filtrar(res[k], estado.visao, k).filter((x) => x.p.length).length;
     const visoes = `<div class="ck-visoes" id="ckVisao">${Object.entries(VISOES).map(([k, v]) =>
       `<button type="button" data-k="${k}" class="${k === estado.visao ? "on" : ""}" title="${esc(v.dica)}">${esc(v.rot)} <b>${fmtN(filtrar(res[estado.tipo], k).filter((x) => x.p.length).length)}</b></button>`).join("")}</div>`;
@@ -404,7 +409,7 @@ export async function renderCheckup(link, alvo, ctx) {
     alvo.innerHTML = `<div class="pos ck">
       ${cabecalhoPagina({
         titulo: ctx.titulo || "Check-up MTM",
-        sub: `Dados do Digisul <strong>${esc(tempoRelativo(dados.consultadoEm))}</strong> · contratos em aberto${estado.tipo !== "BRC" ? ` e embarcados nos últimos ${dados.diasEmbarcado ?? 120} dias` : ""} · só alerta, a correção é feita no Digisul`,
+        sub: `Dados do Digisul <strong>${esc(tempoRelativo(dados.consultadoEm))}</strong> · contratos em aberto${estado.tipo !== "BRC" ? ` e embarcados nos últimos ${dados.diasEmbarcado ?? 120} dias` : estado.visao !== "ops" ? ` e entregues nos últimos ${dados.diasEmbarcado ?? 120} dias` : ""} · só alerta, a correção é feita no Digisul`,
         acoes: `<button class="btn" id="ckSync" title="Ler o Digisul de novo">${icon("refresh")}<span>Atualizar agora</span></button>
           <button class="btn" id="ckImg" title="Baixar uma imagem (PNG) com todos os contratos da lista, com os filtros da tela">${icon("image")}<span>Salvar imagem</span></button>
           <button class="btn" id="ckCsv">${icon("download")}<span>Exportar CSV</span></button>`,
@@ -413,7 +418,7 @@ export async function renderCheckup(link, alvo, ctx) {
       ${dados.erroDifPeneira && estado.tipo === "BRC" ? `<div class="nota nota-info">${icon("info")}<span>Os diferenciais FOB por categoria de peneira ainda não vêm do Digisul, por isso as regras de Dif. FOB não estão sendo conferidas.</span></div>` : ""}
       ${visoes}
       <div class="pos-kpis">
-        <div class="pos-kpi"><span class="pos-kpi-t">Contratos</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${estado.hoje ? "lançados hoje" : emb ? `${fmtN(emb)} já embarcados` : "em aberto"}</span></div>
+        <div class="pos-kpi"><span class="pos-kpi-t">Contratos</span><span class="pos-kpi-v">${fmtN(todos.length)}</span><span class="pos-kpi-s">${estado.hoje ? "lançados hoje" : emb ? `${fmtN(emb)} já embarcados` : entr ? `${fmtN(todos.length - entr)} em aberto · ${fmtN(entr)} já entregues` : "em aberto"}</span></div>
         <div class="pos-kpi ck-erro"><span class="pos-kpi-t">Com erro</span><span class="pos-kpi-v">${fmtN(erros)}</span><span class="pos-kpi-s">corrigir no Digisul</span></div>
         <div class="pos-kpi ck-aviso"><span class="pos-kpi-t">Só avisos</span><span class="pos-kpi-v">${fmtN(avisos)}</span><span class="pos-kpi-s">conferir</span></div>
         <div class="pos-kpi ck-ok"><span class="pos-kpi-t">Sem apontamentos</span><span class="pos-kpi-v">${fmtN(todos.length - erros - avisos)}</span><span class="pos-kpi-s">${nAceitos ? `${fmtN(nAceitos)} marcados OK` : "contratos"}</span></div>
@@ -477,7 +482,7 @@ export async function renderCheckup(link, alvo, ctx) {
     const r = x.r, tipo = estado.tipo;
     const fix = tipo === "BRAS" ? (r["Status Fixação"] || "—") : [r["Status Fixação"], r["Fixação"]].filter(Boolean).join(" · ") || "—";
     return `<tr class="ck-n${x.nivel}">
-      <td class="ck-ctr"><strong>${esc(nome(r.Contrato))}</strong>${x.pai ? `<small>dividido de ${esc(nome(x.pai))}</small>` : ""}${x.embarcado ? `<small class="ck-emb">embarcado ${esc(dt(x.embarcado))}</small>` : ""}</td>
+      <td class="ck-ctr"><strong>${esc(nome(r.Contrato))}</strong>${x.pai ? `<small>dividido de ${esc(nome(x.pai))}</small>` : ""}${x.embarcado ? `<small class="ck-emb">embarcado ${esc(dt(x.embarcado))}</small>` : ""}${x.entregue ? `<small class="ck-emb">${esc(txtEntregue(x.r))}</small>` : ""}</td>
       <td>${esc(r[d.parceiro] ?? "")}<small>${esc(r["Espécie"] ?? "")}</small></td>
       <td>${esc(r["Padrão"] ?? "")}</td><td class="ck-pen">${esc(r.Peneira ?? "")}</td>
       ${tipo === "BRC" ? `<td>${esc(r["Bica Corrida"] ?? "")}</td><td class="num">${N(r["% Quebra"]) ? fmtN(N(r["% Quebra"])) + "%" : "—"}</td>` : ""}
@@ -500,12 +505,13 @@ export async function renderCheckup(link, alvo, ctx) {
 
   function exportarCsv(lista, d) {
     const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const linhas = [["Contrato", d.rotParceiro, "Padrão", "Peneira", "Sacas", "Saldo", "Fixação", "Valor fixado", "Diferencial", "Gravidade", "Categoria", "Apontamento"].map(q).join(";")];
+    const linhas = [["Contrato", d.rotParceiro, "Padrão", "Peneira", "Sacas", "Saldo", "Fixação", "Valor fixado", "Diferencial", "Gravidade", "Categoria", "Apontamento", "Situação"].map(q).join(";")];
     for (const x of lista) {
+      const sit = x.entregue ? "já entregue" : x.embarcado ? "embarcado" : "em aberto";
       const base = [nome(x.r.Contrato), x.r[d.parceiro], x.r["Padrão"], x.r.Peneira, N(x.r[d.sacas]), N(x.r[d.aberto]), x.r["Status Fixação"] || x.r["Fixação"], N(x.r[d.valor]), N(x.r.Diferencial)]
         .map((v) => (typeof v === "number" ? String(v).replace(".", ",") : v));
-      if (!x.p.length) linhas.push([...base, "ok", "", ""].map(q).join(";"));
-      for (const y of x.p) linhas.push([...base, y.s === "erro" ? "erro" : "aviso", y.c, y.m].map(q).join(";"));
+      if (!x.p.length) linhas.push([...base, "ok", "", "", sit].map(q).join(";"));
+      for (const y of x.p) linhas.push([...base, y.s === "erro" ? "erro" : "aviso", y.c, y.m, sit].map(q).join(";"));
     }
     const blob = new Blob(["﻿" + linhas.join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
@@ -533,7 +539,7 @@ export async function renderCheckup(link, alvo, ctx) {
         const aps = x.p.map((y) => `<div style="margin:0 0 3px;padding:3px 7px;border-radius:5px;background:${y.s === "erro" ? cor.fErro : cor.fAviso};color:${y.s === "erro" ? cor.erro : cor.aviso}"><b>${esc(y.c)}</b> ${esc(y.m)}</div>`).join("")
           || `<span style="color:#1e8a4c;font-weight:700">OK</span>`;
         const faixa = n === 2 ? cor.erro : n === 1 ? "#e0a100" : "transparent";
-        const celContrato = td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}`, `white-space:nowrap;border-left:4px solid ${faixa}`);
+        const celContrato = td(`<b>${esc(nome(r.Contrato))}</b>${x.pai ? peq(`dividido de ${nome(x.pai)}`) : ""}${x.embarcado ? peq(`embarcado ${dt(x.embarcado)}`) : ""}${x.entregue ? peq(txtEntregue(x.r)) : ""}`, `white-space:nowrap;border-left:4px solid ${faixa}`);
         const celParceiro = td(`${esc(r[d.parceiro] ?? "")}${peq(r["Espécie"] ?? "")}`, "min-width:150px;max-width:220px");
         if (ops) {
           // entregas e vencimentos: as colunas que importam para a baixa de entrega e o pagamento
