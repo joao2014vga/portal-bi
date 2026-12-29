@@ -323,8 +323,8 @@ const PT = {
     "Vendas internas pela data de emissão do contrato. Os filtros acima valem para todas as visualizações; clique num mês, num cliente, numa qualidade, num corretor ou numa barra de qualidade para filtrar as outras; Ctrl+clique para escolher mais de um.",
   "Purchases by contract issue date. Click a supplier, a quality, a broker or a quality bar to filter the page; Ctrl+click to pick more than one.":
     "Compras pela data de emissão do contrato. Clique num fornecedor, numa qualidade, num corretor ou numa barra de qualidade para filtrar a página; Ctrl+clique para escolher mais de um.",
-  "Diffs by screen category (GTLB, MTGB, LG) are not available from Digisul yet: the query brascof_pesq_diferencial_peneira must be created there.":
-    "Os diferenciais por categoria de peneira (GTLB, MTGB, LG) ainda não vêm do Digisul: é preciso criar lá a consulta brascof_pesq_diferencial_peneira.",
+  "Diffs by screen category (GTLB, MTGB, LG) could not be loaded from Digisul right now.":
+    "Os diferenciais por categoria de peneira (GTLB, MTGB, LG) não puderam ser carregados do Digisul agora.",
   "Diff bica": "Diff bica", "Past due date": "Vencimento já passou", "Due ahead": "A vencer", "Accumulated": "Acumulado", "accumulated": "acumulado", "Avg rate": "% média",
   "Top suppliers": "Top fornecedores", "Top brokers": "Top corretores", "Top contracts": "Top contratos", "Top contract": "Maior contrato",
   "Brokerage R$": "Corretagem R$", "Avg brokerage": "Corretagem média", "Brokers unavailable.": "Corretores indisponíveis.",

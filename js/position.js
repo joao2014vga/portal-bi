@@ -4507,10 +4507,10 @@ async function painelComprasDash(alvo, carga, ctx) {
         r._vfix = c.valor_fixado ?? null;
         r._difs = Object.fromEntries(Object.entries(c.dif ?? {}).map(([k, v]) => [k, r._esp === "CONILON" ? difConilonCompra(v) : v]));
       }
-      // diferencial por categoria de peneira: depende da consulta brascof_pesq_diferencial_peneira no Digisul
+      // diferencial por categoria de peneira: vem da consulta brascof_peneira_contrato_lotes do Digisul
       const temDifs = dadosCp.some((r) => Object.keys(r._difs).length);
       difsAviso = temDifs ? null : j.erroDifPeneira
-        ? "Diffs by screen category (GTLB, MTGB, LG) are not available from Digisul yet: the query brascof_pesq_diferencial_peneira must be created there."
+        ? "Diffs by screen category (GTLB, MTGB, LG) could not be loaded from Digisul right now."
         : null;
       corretoresEm = j.consultadoEm ?? new Date().toISOString();
       corretoresErro = null;
